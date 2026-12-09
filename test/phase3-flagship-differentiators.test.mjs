@@ -216,9 +216,10 @@ describe('Phase 3 — Flagship Differentiators Regression Tests', () => {
             }
         });
 
-        it('should configure GlobalConfiguration with POST validation and keep zero inline scripts/handlers in index.jelly', () => {
+        it('should configure GlobalConfiguration cleanly without redundant checkMethod or inline handlers', () => {
             assert.ok(globalConfigJelly.includes('title="Pipeline Horizon"'));
-            assert.ok(globalConfigJelly.includes('checkMethod="post"'));
+            assert.ok(globalConfigJelly.includes('field="maxCacheEntries"'));
+            assert.ok(!globalConfigJelly.includes('checkMethod="post"'));
             const inlineHandlers = jellyContent.match(/\bon(?:click|change|input|keydown|keyup|submit)=/gi) || [];
             assert.equal(inlineHandlers.length, 0);
             const emojiRegex = /\p{Extended_Pictographic}/gu;

@@ -77,11 +77,15 @@ class HorizonSecurityAndRbacTest {
             assertEquals(403, postStatusWithCrumb(j, alice, runBase + "apiReplayRun"), "alice POST apiReplayRun");
             assertEquals(403, postStatusWithCrumb(j, alice, runBase + "apiValidatePipeline?script=pipeline%20%7B%7D"), "alice POST apiValidatePipeline");
 
-            // Non-admin cannot access HorizonGlobalConfiguration descriptors, but CAN access UserProperty fill items
+            // Non-admin cannot validate HorizonGlobalConfiguration (403) and gets an empty ListBoxModel from doFill* (hasPermission),
+            // while UserProperty doFill* returns populated items for Jenkins.READ users
             assertEquals(403, postStatusWithCrumb(j, alice,
                     "descriptorByName/io.jenkins.plugins.horizon.HorizonGlobalConfiguration/checkMaxCacheEntries?value=128"));
-            assertEquals(403, postStatusWithCrumb(j, alice,
-                    "descriptorByName/io.jenkins.plugins.horizon.HorizonGlobalConfiguration/fillDefaultThemeItems"));
+            WebResponse aliceGlobalFill = postResponseWithCrumb(j, alice,
+                    "descriptorByName/io.jenkins.plugins.horizon.HorizonGlobalConfiguration/fillDefaultThemeItems");
+            assertEquals(200, aliceGlobalFill.getStatusCode());
+            assertTrue(aliceGlobalFill.getContentAsString().contains("\"values\":[]"),
+                    "Non-admin doFillDefaultThemeItems must return empty ListBoxModel: " + aliceGlobalFill.getContentAsString());
             assertEquals(200, postStatusWithCrumb(j, alice,
                     "descriptorByName/io.jenkins.plugins.horizon.HorizonUserProperty/fillThemeChoiceItems"));
         }
@@ -129,10 +133,13 @@ class HorizonSecurityAndRbacTest {
     }
 
     private static int postStatusWithCrumb(JenkinsRule j, JenkinsRule.WebClient wc, String relPath) throws Exception {
+        return postResponseWithCrumb(j, wc, relPath).getStatusCode();
+    }
+
+    private static WebResponse postResponseWithCrumb(JenkinsRule j, JenkinsRule.WebClient wc, String relPath) throws Exception {
         URL url = URI.create(j.getURL().toString() + relPath).toURL();
         WebRequest req = wc.addCrumb(new WebRequest(url, HttpMethod.POST));
-        WebResponse rsp = wc.getPage(req).getWebResponse();
-        return rsp.getStatusCode();
+        return wc.getPage(req).getWebResponse();
     }
 
     private static void assertForbiddenOrNotFound(int status, String label) {

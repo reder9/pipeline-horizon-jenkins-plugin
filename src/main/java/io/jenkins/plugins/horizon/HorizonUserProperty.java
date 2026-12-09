@@ -93,17 +93,17 @@ public class HorizonUserProperty extends UserProperty {
             return hudson.model.userproperty.UserPropertyCategory.get(hudson.model.userproperty.UserPropertyCategory.Preferences.class);
         }
 
-        private static void checkReadPermissionIfRunning() {
+        private static boolean hasReadPermissionIfRunning() {
             Jenkins j = Jenkins.getInstanceOrNull();
-            if (j != null) {
-                j.checkPermission(Jenkins.READ);
-            }
+            return j == null || j.hasPermission(Jenkins.READ);
         }
 
         @POST
         public ListBoxModel doFillThemeChoiceItems() {
-            checkReadPermissionIfRunning();
             ListBoxModel items = new ListBoxModel();
+            if (!hasReadPermissionIfRunning()) {
+                return items;
+            }
             items.add("Auto (Follow Jenkins Theme / System)", "auto");
             items.add("Dark Theme", "dark");
             items.add("Light Theme", "light");
@@ -112,8 +112,10 @@ public class HorizonUserProperty extends UserProperty {
 
         @POST
         public ListBoxModel doFillDefaultLayoutItems() {
-            checkReadPermissionIfRunning();
             ListBoxModel items = new ListBoxModel();
+            if (!hasReadPermissionIfRunning()) {
+                return items;
+            }
             items.add("Interactive Canvas Flow (Pan & Zoom)", "scroll");
             items.add("Wrap Flow (Multi-Row Layout)", "wrap");
             items.add("Timeline Gantt (Wall-Clock Waterfall)", "timeline");
@@ -122,8 +124,10 @@ public class HorizonUserProperty extends UserProperty {
 
         @POST
         public ListBoxModel doFillDefaultDensityItems() {
-            checkReadPermissionIfRunning();
             ListBoxModel items = new ListBoxModel();
+            if (!hasReadPermissionIfRunning()) {
+                return items;
+            }
             items.add("Comfort (Expanded with Details)", "comfort");
             items.add("Compact (High-Density Overview)", "compact");
             return items;

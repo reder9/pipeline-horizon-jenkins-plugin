@@ -2,7 +2,7 @@
 
 [![CI](https://github.com/jenkinsci/pipeline-horizon-plugin/actions/workflows/ci.yml/badge.svg)](https://github.com/jenkinsci/pipeline-horizon-plugin/actions/workflows/ci.yml)
 [![Release](https://github.com/jenkinsci/pipeline-horizon-plugin/actions/workflows/cd.yaml/badge.svg)](https://github.com/jenkinsci/pipeline-horizon-plugin/actions/workflows/cd.yaml)
-[![Jenkins Plugin](https://img.shields.io/badge/Jenkins-2.555.3+-007acc.svg?logo=jenkins)](https://plugins.jenkins.io/pipeline-horizon)
+[![Jenkins Plugin](https://img.shields.io/jenkins/plugin/v/pipeline-horizon.svg)](https://plugins.jenkins.io/pipeline-horizon)
 [![Strict CSP](https://img.shields.io/badge/Jenkins%20CSP-100%25%20Strict%20Compliant-2ea44f.svg)](#security-performance--strict-csp-architecture)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
@@ -147,21 +147,14 @@ A zero-blocking, cache-first **Pipeline Horizon** preview card hoists cleanly in
 
 ## Installation
 
-### Option 1: Jenkins Update Center (Recommended)
+### Jenkins Plugin Manager (Recommended)
 1. Go to **Manage Jenkins** → **Plugins** → **Available plugins**.
 2. Search for **Pipeline Horizon**.
 3. Click **Install**.
 
-### Option 2: Direct `.hpi` Upload
-Download the latest `pipeline-horizon.hpi` from [GitHub Releases](https://github.com/jenkinsci/pipeline-horizon-plugin/releases/latest) and upload it via **Manage Jenkins** → **Plugins** → **Advanced settings** → **Deploy Plugin**.
-
-### Option 3: `jenkins-plugin-cli` / Dockerfile
+### `jenkins-plugin-cli` / Dockerfile
 ```dockerfile
-RUN jenkins-plugin-cli --plugins \
-    workflow-aggregator \
-    pipeline-graph-analysis \
-    ionicons-api \
-    https://github.com/jenkinsci/pipeline-horizon-plugin/releases/latest/download/pipeline-horizon.hpi
+RUN jenkins-plugin-cli --plugins pipeline-horizon
 ```
 
 ---
@@ -245,8 +238,6 @@ All endpoints enforce Jenkins RBAC (`Item.READ` for reads; `Item.BUILD` / `Item.
 ---
 
 ## Building, Testing & Contributing
-
-Requirements: **Java 21+**, **Maven 3.9+**, and **Node.js 20+** (for frontend unit & scale benchmark suites).
 
 ```bash
 # Run frontend layout, scale benchmark, and strict-CSP/emoji audit tests (57 tests)

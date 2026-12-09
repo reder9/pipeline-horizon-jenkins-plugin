@@ -185,8 +185,10 @@ public final class HorizonGlobalConfiguration extends GlobalConfiguration {
 
     @POST
     public ListBoxModel doFillDefaultThemeItems() {
-        Jenkins.get().checkPermission(Jenkins.MANAGE);
         ListBoxModel items = new ListBoxModel();
+        if (!Jenkins.get().hasPermission(Jenkins.MANAGE)) {
+            return items;
+        }
         items.add("Auto (Follow Jenkins Theme / System)", "auto");
         items.add("Dark Theme", "dark");
         items.add("Light Theme", "light");
@@ -195,8 +197,10 @@ public final class HorizonGlobalConfiguration extends GlobalConfiguration {
 
     @POST
     public ListBoxModel doFillDefaultLayoutItems() {
-        Jenkins.get().checkPermission(Jenkins.MANAGE);
         ListBoxModel items = new ListBoxModel();
+        if (!Jenkins.get().hasPermission(Jenkins.MANAGE)) {
+            return items;
+        }
         items.add("Wrap Flow (Multi-Row Auto-Fit)", "wrap");
         items.add("Interactive Canvas Flow (Pan & Zoom)", "scroll");
         items.add("Timeline Gantt (Wall-Clock Waterfall)", "timeline");
@@ -205,8 +209,10 @@ public final class HorizonGlobalConfiguration extends GlobalConfiguration {
 
     @POST
     public ListBoxModel doFillDefaultDensityItems() {
-        Jenkins.get().checkPermission(Jenkins.MANAGE);
         ListBoxModel items = new ListBoxModel();
+        if (!Jenkins.get().hasPermission(Jenkins.MANAGE)) {
+            return items;
+        }
         items.add("Expanded (Comfort)", "comfort");
         items.add("Compact (High-Density)", "compact");
         return items;

@@ -31,7 +31,7 @@
         </f:entry>
         <f:entry title="Run Analysis Cache Capacity" field="maxCacheEntries"
                  description="Maximum number of completed build graphs kept in memory (16 to 2048, default 256).">
-            <f:number min="16" max="2048" default="256" checkMethod="post" />
+            <f:number min="16" max="2048" default="256" />
         </f:entry>
     </f:section>
 </j:jelly>

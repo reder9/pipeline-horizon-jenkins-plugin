@@ -25,13 +25,6 @@
         </license>
     </licenses>
 
-    <developers>
-        <developer>
-            <id>redersoft</id>
-            <name>redersoft</name>
-        </developer>
-    </developers>
-
     <scm>
         <connection>scm:git:https://github.com/jenkinsci/${project.artifactId}-plugin.git</connection>
         <developerConnection>scm:git:git@github.com:jenkinsci/${project.artifactId}-plugin.git</developerConnection>
@@ -63,7 +56,7 @@
             <dependency>
                 <groupId>io.jenkins.tools.bom</groupId>
                 <artifactId>bom-2.555.x</artifactId>
-                <version>7436.v02974117228b_</version>
+                <version>7499.v83b_a_de8d2a_25</version>
                 <type>pom</type>
                 <scope>import</scope>
             </dependency>
