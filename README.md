@@ -1,7 +1,7 @@
 # Pipeline Horizon Jenkins Plugin
 
-[![CI](https://github.com/reder9/pipeline-horizon-jenkins-plugin/actions/workflows/ci.yml/badge.svg)](https://github.com/reder9/pipeline-horizon-jenkins-plugin/actions/workflows/ci.yml)
-[![Release](https://github.com/reder9/pipeline-horizon-jenkins-plugin/actions/workflows/release.yml/badge.svg)](https://github.com/reder9/pipeline-horizon-jenkins-plugin/actions/workflows/release.yml)
+[![CI](https://github.com/jenkinsci/pipeline-horizon-plugin/actions/workflows/ci.yml/badge.svg)](https://github.com/jenkinsci/pipeline-horizon-plugin/actions/workflows/ci.yml)
+[![Release](https://github.com/jenkinsci/pipeline-horizon-plugin/actions/workflows/cd.yaml/badge.svg)](https://github.com/jenkinsci/pipeline-horizon-plugin/actions/workflows/cd.yaml)
 [![Jenkins Plugin](https://img.shields.io/badge/Jenkins-2.555.3+-007acc.svg?logo=jenkins)](https://plugins.jenkins.io/pipeline-horizon)
 [![Strict CSP](https://img.shields.io/badge/Jenkins%20CSP-100%25%20Strict%20Compliant-2ea44f.svg)](#security-performance--strict-csp-architecture)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
@@ -153,7 +153,7 @@ A zero-blocking, cache-first **Pipeline Horizon** preview card hoists cleanly in
 3. Click **Install**.
 
 ### Option 2: Direct `.hpi` Upload
-Download the latest `pipeline-horizon.hpi` from [GitHub Releases](https://github.com/reder9/pipeline-horizon-jenkins-plugin/releases/latest) and upload it via **Manage Jenkins** → **Plugins** → **Advanced settings** → **Deploy Plugin**.
+Download the latest `pipeline-horizon.hpi` from [GitHub Releases](https://github.com/jenkinsci/pipeline-horizon-plugin/releases/latest) and upload it via **Manage Jenkins** → **Plugins** → **Advanced settings** → **Deploy Plugin**.
 
 ### Option 3: `jenkins-plugin-cli` / Dockerfile
 ```dockerfile
@@ -161,7 +161,7 @@ RUN jenkins-plugin-cli --plugins \
     workflow-aggregator \
     pipeline-graph-analysis \
     ionicons-api \
-    https://github.com/reder9/pipeline-horizon-jenkins-plugin/releases/latest/download/pipeline-horizon.hpi
+    https://github.com/jenkinsci/pipeline-horizon-plugin/releases/latest/download/pipeline-horizon.hpi
 ```
 
 ---
