@@ -31,6 +31,7 @@ public class FrontendLayoutRegressionTest {
     private final Path testScriptPath = Path.of("test", "layout-wrap.test.mjs");
     private final Path phase1TestScriptPath = Path.of("test", "phase1-topologies-scale.test.mjs");
     private final Path phase2TestScriptPath = Path.of("test", "phase2-triage-powertools.test.mjs");
+    private final Path phase3TestScriptPath = Path.of("test", "phase3-flagship-differentiators.test.mjs");
 
     @Test
     public void testJavaScriptLayoutRulesAndConstants() throws Exception {
@@ -179,6 +180,9 @@ public class FrontendLayoutRegressionTest {
         }
         if (Files.exists(phase2TestScriptPath)) {
             cmd.add(phase2TestScriptPath.toString());
+        }
+        if (Files.exists(phase3TestScriptPath)) {
+            cmd.add(phase3TestScriptPath.toString());
         }
         ProcessBuilder pb = new ProcessBuilder(cmd);
         pb.redirectErrorStream(true);

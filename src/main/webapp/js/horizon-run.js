@@ -102,7 +102,11 @@
                 var HIGH_FANOUT_MAX_PINNED = 6;
                 var parallelStackViewState = {};
                 var parallelStackChildrenCache = {};
-                var hideSynthetic = (typeof localStorage !== 'undefined') && localStorage.getItem('horizon_hide_synthetic') === 'true';
+                var _prefHideSynEl = (typeof document !== 'undefined') ? document.getElementById('horizon-run-app') : null;
+                var _prefHideSyn = _prefHideSynEl ? (_prefHideSynEl.getAttribute('data-pref-hide-synthetic') === 'true') : false;
+                var hideSynthetic = (typeof localStorage !== 'undefined' && localStorage.getItem('horizon_hide_synthetic') !== null)
+                    ? (localStorage.getItem('horizon_hide_synthetic') === 'true')
+                    : _prefHideSyn;
                 var glsState = {
                     caseSensitive: false,
                     regex: false,
@@ -110,6 +114,315 @@
                     lastQuery: '',
                     requestSeq: 0
                 };
+                var cmpState = {
+                    requestSeq: 0,
+                    lastBase: 'lastSuccessful'
+                };
+                var cmdpState = {
+                    items: [],
+                    filtered: [],
+                    activeIndex: 0
+                };
+
+                function formatDurationDelta(deltaMillis, deltaPercent) {
+                    var absMs = Math.abs(deltaMillis || 0);
+                    var sign = (deltaMillis || 0) > 0 ? '+' : ((deltaMillis || 0) < 0 ? '-' : '');
+                    var dur = formatDuration(absMs);
+                    if (typeof deltaPercent === 'number' && !isNaN(deltaPercent) && Math.abs(deltaPercent) >= 1) {
+                        var pSign = deltaPercent > 0 ? '+' : '';
+                        return sign + dur + ' (' + pSign + Math.round(deltaPercent) + '%)';
+                    }
+                    return sign + dur;
+                }
+
+                function buildTimelineModel(stages, runStartMs, totalRunDurationMs, hideSkippedFlag, hideSyntheticFlag) {
+                    var list = Array.isArray(stages) ? stages : [];
+                    var flatCheck = [];
+                    var minStart = Infinity;
+                    var maxEnd = 0;
+
+                    function scanBounds(nodes) {
+                        for (var i = 0; i < nodes.length; i++) {
+                            var s = nodes[i];
+                            if (!s) continue;
+                            if (s.children && s.children.length > 0) {
+                                scanBounds(s.children);
+                            } else if (!shouldHideStageByFilters(s, hideSkippedFlag, hideSyntheticFlag)) {
+                                flatCheck.push(s);
+                                var st = s.startTimeMillis || 0;
+                                var dur = Math.max(0, s.durationMillis || 0);
+                                var wait = Math.max(0, s.agentAllocationMillis || 0);
+                                if (st > 0) {
+                                    var effStart = Math.max(0, st - wait);
+                                    if (effStart < minStart) minStart = effStart;
+                                    if (st + dur > maxEnd) maxEnd = st + dur;
+                                }
+                            }
+                        }
+                    }
+                    scanBounds(list);
+
+                    var originMs = (runStartMs && runStartMs > 0)
+                        ? ((minStart < Infinity && minStart < runStartMs) ? minStart : runStartMs)
+                        : (minStart < Infinity ? minStart : 0);
+                    var computedSpan = (maxEnd > originMs) ? (maxEnd - originMs) : 0;
+                    var spanMs = Math.max(computedSpan, totalRunDurationMs || 0, 1);
+
+                    // Fallback sequential cursor when synthetic/unit-test stages lack wall-clock timestamps
+                    var fallbackCursorMs = 0;
+                    var rows = [];
+
+                    function collectRows(nodes, depth, parentName) {
+                        for (var i = 0; i < nodes.length; i++) {
+                            var s = nodes[i];
+                            if (!s) continue;
+                            if (s.children && s.children.length > 0) {
+                                var visibleKids = [];
+                                for (var k = 0; k < s.children.length; k++) {
+                                    var ch = s.children[k];
+                                    if (!ch) continue;
+                                    if ((ch.children && ch.children.length > 0) || !shouldHideStageByFilters(ch, hideSkippedFlag, hideSyntheticFlag)) {
+                                        visibleKids.push(ch);
+                                    }
+                                }
+                                if (visibleKids.length === 0) continue;
+
+                                var grpStart = s.startTimeMillis || 0;
+                                var grpDur = Math.max(0, s.durationMillis || 0);
+                                var grpOffset = (grpStart > 0 && originMs > 0) ? Math.max(0, grpStart - originMs) : fallbackCursorMs;
+                                var grpLeftPct = Math.min(99, Math.max(0, (grpOffset / spanMs) * 100));
+                                var grpWidthPct = Math.min(100 - grpLeftPct, Math.max(1.5, (grpDur / spanMs) * 100));
+                                rows.push({
+                                    id: s.id,
+                                    name: s.name || 'Parallel',
+                                    parentName: parentName || '',
+                                    depth: depth,
+                                    isGroup: true,
+                                    branchCount: visibleKids.length,
+                                    status: (s.status || 'SUCCESS').toUpperCase(),
+                                    durationMillis: grpDur,
+                                    offsetMs: grpOffset,
+                                    leftPct: grpLeftPct,
+                                    widthPct: grpWidthPct,
+                                    waitLeftPct: 0,
+                                    waitWidthPct: 0,
+                                    agentAllocationMillis: 0
+                                });
+                                collectRows(visibleKids, depth + 1, s.name || parentName || '');
+                                fallbackCursorMs = Math.max(fallbackCursorMs, grpOffset + grpDur);
+                            } else {
+                                if (shouldHideStageByFilters(s, hideSkippedFlag, hideSyntheticFlag)) continue;
+                                var stMs = s.startTimeMillis || 0;
+                                var durMs = Math.max(0, s.durationMillis || 0);
+                                var waitMs = Math.max(0, s.agentAllocationMillis || 0);
+                                var offsetMs = (stMs > 0 && originMs > 0) ? Math.max(0, stMs - originMs) : fallbackCursorMs;
+                                var leftPct = Math.min(99, Math.max(0, (offsetMs / spanMs) * 100));
+                                var widthPct = Math.min(100 - leftPct, Math.max(1.2, (durMs / spanMs) * 100));
+                                var waitOffsetMs = Math.max(0, offsetMs - waitMs);
+                                var waitLeftPct = (waitMs > 0) ? Math.min(leftPct, (waitOffsetMs / spanMs) * 100) : 0;
+                                var waitWidthPct = (waitMs > 0) ? Math.max(0, leftPct - waitLeftPct) : 0;
+
+                                rows.push({
+                                    id: s.id,
+                                    name: s.name || 'Stage',
+                                    parentName: parentName || '',
+                                    depth: depth,
+                                    isGroup: false,
+                                    status: (s.status || 'SUCCESS').toUpperCase(),
+                                    durationMillis: durMs,
+                                    offsetMs: offsetMs,
+                                    leftPct: leftPct,
+                                    widthPct: widthPct,
+                                    waitLeftPct: waitLeftPct,
+                                    waitWidthPct: waitWidthPct,
+                                    agentAllocationMillis: waitMs,
+                                    agent: s.agent || '',
+                                    syntheticType: s.syntheticType || null,
+                                    retryCount: s.retryCount || 0,
+                                    timedOut: !!s.timedOut,
+                                    timeoutLimit: s.timeoutLimit || '',
+                                    downstreamCount: (s.downstreamBuilds && s.downstreamBuilds.length) ? s.downstreamBuilds.length : 0,
+                                    stage: s
+                                });
+                                if (depth === 0) {
+                                    fallbackCursorMs = Math.max(fallbackCursorMs, offsetMs + durMs);
+                                }
+                            }
+                        }
+                    }
+
+                    collectRows(list, 0, '');
+
+                    var ticks = [];
+                    for (var t = 0; t <= 4; t++) {
+                        var pct = t * 25;
+                        ticks.push({
+                            pct: pct,
+                            millis: Math.round((spanMs * pct) / 100),
+                            label: formatDuration(Math.round((spanMs * pct) / 100))
+                        });
+                    }
+                    return {
+                        originMs: originMs,
+                        spanMs: spanMs,
+                        rows: rows,
+                        ticks: ticks
+                    };
+                }
+
+                function buildCommandPaletteItems(data) {
+                    var items = [];
+                    var stages = (data && Array.isArray(data.stages)) ? data.stages : [];
+
+                    function collectStageCommands(nodes, parentPath) {
+                        for (var i = 0; i < nodes.length; i++) {
+                            var s = nodes[i];
+                            if (!s) continue;
+                            if (s.children && s.children.length > 0) {
+                                var nextParent = parentPath ? (parentPath + ' / ' + s.name) : (s.name || '');
+                                collectStageCommands(s.children, nextParent);
+                            } else {
+                                var tags = [];
+                                if (s.syntheticType) tags.push(s.syntheticType);
+                                if (s.retryCount > 0) tags.push('Retried ' + s.retryCount + 'x');
+                                if (s.timedOut) tags.push('Timed Out');
+                                if (s.downstreamBuilds && s.downstreamBuilds.length > 0) tags.push(s.downstreamBuilds.length + ' downstream');
+                                items.push({
+                                    category: 'Stages',
+                                    id: 'stage:' + s.id,
+                                    title: s.name || 'Stage',
+                                    subtitle: (parentPath ? (parentPath + ' · ') : '') + (s.status || 'SUCCESS') + ' · ' + formatDuration(s.durationMillis || 0) + (tags.length ? (' · ' + tags.join(', ')) : ''),
+                                    status: (s.status || 'SUCCESS').toUpperCase(),
+                                    keywords: [s.name || '', parentPath || '', s.agent || '', s.matrixCell || '', s.branchName || '', tags.join(' ')].join(' '),
+                                    kind: 'stage',
+                                    stageId: s.id
+                                });
+                            }
+                        }
+                    }
+                    collectStageCommands(stages, '');
+
+                    if (data && Array.isArray(data.testCases)) {
+                        var addedTests = 0;
+                        for (var ti = 0; ti < data.testCases.length && addedTests < 40; ti++) {
+                            var tc = data.testCases[ti];
+                            if (!tc) continue;
+                            var tSt = (tc.status || '').toUpperCase();
+                            if (tSt === 'FAILED' || tSt === 'REGRESSION') {
+                                addedTests++;
+                                items.push({
+                                    category: 'Failed Tests',
+                                    id: 'test:' + ti,
+                                    title: tc.name || 'Test Case',
+                                    subtitle: tc.className || 'Failed test',
+                                    status: 'FAILED',
+                                    keywords: (tc.name || '') + ' ' + (tc.className || '') + ' test failed',
+                                    kind: 'test'
+                                });
+                            }
+                        }
+                    }
+
+                    if (data && Array.isArray(data.artifacts)) {
+                        for (var ai = 0; ai < Math.min(data.artifacts.length, 40); ai++) {
+                            var art = data.artifacts[ai];
+                            if (!art) continue;
+                            items.push({
+                                category: 'Artifacts',
+                                id: 'art:' + ai,
+                                title: art.name || art.relativePath || 'Artifact',
+                                subtitle: art.relativePath || '',
+                                status: 'ARTIFACT',
+                                keywords: (art.name || '') + ' ' + (art.relativePath || '') + ' artifact download',
+                                kind: 'artifact',
+                                relativePath: art.relativePath || '',
+                                fileName: art.name || ''
+                            });
+                        }
+                    }
+
+                    var actions = [
+                        { id: 'act:search', title: 'Search All Pipeline Logs', subtitle: 'Full-run ANSI-stripped log search (Ctrl+Shift+F)', keywords: 'search logs grep find ctrl shift f', kind: 'action', action: 'open-log-search' },
+                        { id: 'act:compare', title: 'Compare with Last Successful Build', subtitle: 'Diff stage durations, test regressions, params, and commits', keywords: 'compare diff regression baseline last successful', kind: 'action', action: 'open-compare' },
+                        { id: 'act:timeline', title: 'Switch to Timeline Gantt View', subtitle: 'Wall-clock waterfall showing parallel overlap & agent queue waits', keywords: 'timeline gantt waterfall layout mode chart', kind: 'action', action: 'layout-timeline' },
+                        { id: 'act:wrap', title: 'Switch to Wrap Flow View', subtitle: 'Auto-fit multi-row stage layout', keywords: 'wrap layout flow multi row', kind: 'action', action: 'layout-wrap' },
+                        { id: 'act:scroll', title: 'Switch to Canvas Flow View', subtitle: 'Interactive horizontal pan & zoom canvas', keywords: 'canvas scroll horizontal zoom layout', kind: 'action', action: 'layout-scroll' },
+                        { id: 'act:compact', title: 'Toggle Compact / Expanded Density', subtitle: 'Switch stage card density', keywords: 'compact expanded comfort density', kind: 'action', action: 'toggle-density' },
+                        { id: 'act:fullscreen', title: 'Toggle Fullscreen Canvas', subtitle: 'Expand Pipeline Horizon to fill viewport', keywords: 'fullscreen screen embedded expand', kind: 'action', action: 'toggle-fullscreen' },
+                        { id: 'act:skipped', title: 'Toggle Hide Skipped Stages', subtitle: 'Show or hide conditional/upstream-skipped stages', keywords: 'hide skipped stages filter', kind: 'action', action: 'toggle-skipped' },
+                        { id: 'act:synthetic', title: 'Toggle Hide Setup/Post Stages', subtitle: 'Show or hide passing PRE/POST synthetic stages', keywords: 'hide setup post pre synthetic declarative filter', kind: 'action', action: 'toggle-synthetic' },
+                        { id: 'act:export-png', title: 'Export Pipeline Graph as PNG', subtitle: 'Download high-resolution PNG snapshot', keywords: 'export png image screenshot download', kind: 'action', action: 'export-png' },
+                        { id: 'act:export-svg', title: 'Export Pipeline Graph as SVG', subtitle: 'Download scalable SVG vector graphic', keywords: 'export svg vector download', kind: 'action', action: 'export-svg' },
+                        { id: 'act:export-json', title: 'Export Build Telemetry JSON', subtitle: 'Download full pipeline JSON model', keywords: 'export json telemetry download', kind: 'action', action: 'export-json' }
+                    ];
+                    if (data && data.previousBuildNumber) {
+                        actions.push({ id: 'act:prev', title: 'Go to Previous Build (#' + data.previousBuildNumber + ')', subtitle: 'Navigate to previous run', keywords: 'previous build navigate prev', kind: 'action', action: 'nav-prev' });
+                    }
+                    if (data && data.nextBuildNumber) {
+                        actions.push({ id: 'act:next', title: 'Go to Next Build (#' + data.nextBuildNumber + ')', subtitle: 'Navigate to next run', keywords: 'next build navigate', kind: 'action', action: 'nav-next' });
+                    }
+                    for (var j = 0; j < actions.length; j++) {
+                        actions[j].category = 'Actions';
+                        actions[j].status = 'ACTION';
+                        items.push(actions[j]);
+                    }
+                    return items;
+                }
+
+                function scoreCommandPaletteMatch(item, query) {
+                    if (!query) return 1;
+                    var q = query.trim().toLowerCase();
+                    if (!q) return 1;
+                    var title = (item.title || '').toLowerCase();
+                    var hay = (title + ' ' + (item.subtitle || '') + ' ' + (item.keywords || '')).toLowerCase();
+
+                    if (title === q) return 1000;
+                    if (title.indexOf(q) === 0) return 600;
+                    var titleIdx = title.indexOf(q);
+                    if (titleIdx > 0) return 400 - Math.min(100, titleIdx);
+                    var hayIdx = hay.indexOf(q);
+                    if (hayIdx >= 0) return 220 - Math.min(80, hayIdx);
+
+                    // Fuzzy subsequence match on title only to avoid noisy false positives in long descriptions
+                    var qi = 0;
+                    var consecutive = 0;
+                    var bonus = 0;
+                    for (var i = 0; i < title.length && qi < q.length; i++) {
+                        if (title.charAt(i) === q.charAt(qi)) {
+                            qi++;
+                            consecutive++;
+                            bonus += consecutive * 3;
+                        } else {
+                            consecutive = 0;
+                        }
+                    }
+                    return qi === q.length ? (60 + bonus) : 0;
+                }
+
+                function filterCommandPaletteItems(items, query, limit) {
+                    var list = Array.isArray(items) ? items : [];
+                    var max = limit || 30;
+                    var q = (query || '').trim();
+                    if (!q) {
+                        return list.slice(0, max);
+                    }
+                    var scored = [];
+                    for (var i = 0; i < list.length; i++) {
+                        var sc = scoreCommandPaletteMatch(list[i], q);
+                        if (sc > 0) {
+                            scored.push({ item: list[i], score: sc, idx: i });
+                        }
+                    }
+                    scored.sort(function(a, b) {
+                        if (b.score !== a.score) return b.score - a.score;
+                        return a.idx - b.idx;
+                    });
+                    var out = [];
+                    for (var j = 0; j < scored.length && out.length < max; j++) {
+                        out.push(scored[j].item);
+                    }
+                    return out;
+                }
 
                 function isStageAttentionStatus(status) {
                     var st = (status || '').toUpperCase();
@@ -829,7 +1142,7 @@
                 }
 
                 function isAnyHorizonModalOpen() {
-                    var ids = ['global-log-search-modal', 'artifact-preview-modal', 'artifacts-modal', 'agent-modal', 'replay-modal', 'tests-modal', 'shortcuts-modal', 'parameters-modal'];
+                    var ids = ['command-palette-modal', 'compare-builds-modal', 'global-log-search-modal', 'artifact-preview-modal', 'artifacts-modal', 'agent-modal', 'replay-modal', 'tests-modal', 'shortcuts-modal', 'parameters-modal'];
                     for (var i = 0; i < ids.length; i++) {
                         var el = document.getElementById(ids[i]);
                         if (el && el.classList.contains('active')) {
@@ -881,11 +1194,8 @@
                     applyCanvasGridPreference();
                     var flow = document.getElementById('pipeline-flow');
                     if (flow) {
-                        if (currentLayoutMode === 'wrap') {
-                            flow.classList.add('wrap-mode');
-                        } else {
-                            flow.classList.remove('wrap-mode');
-                        }
+                        flow.classList.toggle('wrap-mode', currentLayoutMode === 'wrap');
+                        flow.classList.toggle('timeline-mode', currentLayoutMode === 'timeline');
 
                         if (currentDensity === 'compact') {
                             flow.classList.add('compact-density');
@@ -940,17 +1250,18 @@
 
                     var btnScroll = document.getElementById('ctrl-layout-scroll');
                     var btnWrap = document.getElementById('ctrl-layout-wrap');
+                    var btnTimeline = document.getElementById('ctrl-layout-timeline');
                     if (btnScroll && btnWrap) {
-                        if (currentLayoutMode === 'wrap') {
-                            btnWrap.classList.add('active');
-                            btnScroll.classList.remove('active');
-                            btnWrap.setAttribute('aria-pressed', 'true');
-                            btnScroll.setAttribute('aria-pressed', 'false');
-                        } else {
-                            btnScroll.classList.add('active');
-                            btnWrap.classList.remove('active');
-                            btnScroll.setAttribute('aria-pressed', 'true');
-                            btnWrap.setAttribute('aria-pressed', 'false');
+                        var isWrap = currentLayoutMode === 'wrap';
+                        var isTimeline = currentLayoutMode === 'timeline';
+                        var isScroll = !isWrap && !isTimeline;
+                        btnScroll.classList.toggle('active', isScroll);
+                        btnWrap.classList.toggle('active', isWrap);
+                        btnScroll.setAttribute('aria-pressed', isScroll ? 'true' : 'false');
+                        btnWrap.setAttribute('aria-pressed', isWrap ? 'true' : 'false');
+                        if (btnTimeline) {
+                            btnTimeline.classList.toggle('active', isTimeline);
+                            btnTimeline.setAttribute('aria-pressed', isTimeline ? 'true' : 'false');
                         }
                     }
 
@@ -1023,6 +1334,7 @@
                 }
 
                 function setLayoutMode(mode) {
+                    var prevMode = currentLayoutMode;
                     currentLayoutMode = mode;
                     localStorage.setItem('horizon_layout_mode', mode);
                     var flow = document.getElementById('pipeline-flow');
@@ -1039,6 +1351,10 @@
                         flow.scrollTop = 0;
                     }
                     applyViewPreferences();
+                    if (graphData && (prevMode === 'timeline' || mode === 'timeline')) {
+                        renderGraph(graphData);
+                        return;
+                    }
                     autoFitPipelineGraph(false);
                     setTimeout(function() {
                         if (selectedStageId) {
@@ -3690,6 +4006,11 @@
                         return;
                     }
 
+                    if (currentLayoutMode === 'timeline') {
+                        renderTimelineGantt(data, flowContainer);
+                        return;
+                    }
+
                     var html = '<div id="pipeline-flow-canvas" class="pipeline-flow-canvas">';
                     html += '<svg id="pipeline-flow-svg" class="pipeline-flow-svg" aria-hidden="true"></svg>';
 
@@ -5238,14 +5559,14 @@
                             filterStageLogs('');
                         }
                     }
-                    // Update visual highlight and ARIA pressed on flow stage cards & heatmap tiles
-                    var nodes = document.querySelectorAll('.stage-node, .parallel-heatmap-tile');
+                    // Update visual highlight and ARIA pressed on flow stage cards, heatmap tiles, and timeline rows
+                    var nodes = document.querySelectorAll('.stage-node, .parallel-heatmap-tile, .timeline-row');
                     nodes.forEach(function(n) {
                         n.classList.remove('selected');
                         n.setAttribute('aria-pressed', 'false');
                         n.removeAttribute('aria-current');
                     });
-                    var target = document.getElementById('stage-card-' + stageId);
+                    var target = document.getElementById('stage-card-' + stageId) || document.getElementById('timeline-row-' + stageId);
                     if (target) {
                         target.classList.add('selected');
                         target.setAttribute('aria-pressed', 'true');
@@ -6635,6 +6956,369 @@
                 window.executeGlobalLogSearch = executeGlobalLogSearch;
                 window.toggleHideSynthetic = toggleHideSynthetic;
 
+                function renderTimelineGantt(data, flowContainer) {
+                    var model = buildTimelineModel(
+                        data && data.stages ? data.stages : [],
+                        data && data.timestamp ? data.timestamp : 0,
+                        data && data.duration ? data.duration : totalPipelineDuration,
+                        hideSkipped,
+                        hideSynthetic
+                    );
+
+                    var html = '<div class="timeline-gantt-root" id="pipeline-timeline-gantt">';
+                    html += '<div class="timeline-header-row">';
+                    html += '<div class="timeline-label-col timeline-header-title">Stage / Parallel Branch</div>';
+                    html += '<div class="timeline-track-col timeline-axis-header">';
+                    for (var t = 0; t < model.ticks.length; t++) {
+                        var tk = model.ticks[t];
+                        var alignCls = t === 0 ? ' tick-start' : (t === model.ticks.length - 1 ? ' tick-end' : '');
+                        html += '<span class="timeline-axis-tick' + alignCls + '" style="left:' + tk.pct + '%;">' + escapeHtml(tk.label) + '</span>';
+                    }
+                    html += '</div>';
+                    html += '<div class="timeline-dur-col timeline-header-dur">Duration</div>';
+                    html += '</div>';
+
+                    html += '<div class="timeline-rows-wrap">';
+                    for (var i = 0; i < model.rows.length; i++) {
+                        var row = model.rows[i];
+                        var st = row.status || 'SUCCESS';
+                        var dotCls = 'dot-success';
+                        if (st === 'FAILED' || st === 'FAILURE') dotCls = 'dot-failed';
+                        else if (st === 'UNSTABLE') dotCls = 'dot-unstable';
+                        else if (st === 'IN_PROGRESS') dotCls = 'dot-in-progress';
+                        else if (st === 'PAUSED_INPUT') dotCls = 'dot-paused-input';
+                        else if (st === 'ABORTED' || st.indexOf('SKIPPED') !== -1 || st === 'NOT_EXECUTED') dotCls = 'dot-skipped';
+
+                        var indentPx = Math.min(row.depth, 4) * 18;
+                        if (row.isGroup) {
+                            html += '<div class="timeline-row timeline-group-row status-' + escapeHtml(st) + '">';
+                            html += '<div class="timeline-label-col" style="padding-left:' + (12 + indentPx) + 'px;">';
+                            html += '<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" aria-hidden="true" style="flex-shrink:0;"><circle cx="6" cy="12" r="3"/><circle cx="18" cy="6" r="3"/><circle cx="18" cy="18" r="3"/><path d="M8.5 10.5L15.5 7.5"/><path d="M8.5 13.5L15.5 16.5"/></svg>';
+                            html += '<span class="timeline-row-name" title="' + escapeHtml(row.name) + '">' + escapeHtml(middleEllipsis(row.name, 30)) + '</span>';
+                            html += '<span class="timeline-group-count">' + row.branchCount + '</span>';
+                            html += '</div>';
+                            html += '<div class="timeline-track-col">';
+                            html += '<div class="timeline-grid-lines" aria-hidden="true"><span></span><span></span><span></span></div>';
+                            html += '<div class="timeline-group-span status-' + escapeHtml(st) + '" style="left:' + row.leftPct.toFixed(2) + '%; width:' + row.widthPct.toFixed(2) + '%;"></div>';
+                            html += '</div>';
+                            html += '<div class="timeline-dur-col">' + escapeHtml(formatDuration(row.durationMillis)) + '</div>';
+                            html += '</div>';
+                        } else {
+                            var isSel = (selectedStageId === row.id);
+                            var tip = row.name + ' \u00b7 ' + st + ' \u00b7 ' + formatDuration(row.durationMillis) +
+                                (row.agent ? (' \u00b7 Agent: ' + row.agent) : '') +
+                                (row.agentAllocationMillis > 0 ? (' \u00b7 Agent Queue Wait: ' + formatDuration(row.agentAllocationMillis)) : '');
+                            html += '<button type="button" id="timeline-row-' + escapeHtml(row.id) + '" class="timeline-row timeline-leaf-row status-' + escapeHtml(st) + (isSel ? ' selected' : '') + (row.syntheticType ? ' is-synthetic' : '') + '" data-phase3-action="timeline-select-stage" data-stage-id="' + escapeHtml(row.id) + '" aria-pressed="' + (isSel ? 'true' : 'false') + '" title="' + escapeHtml(tip) + '">';
+                            html += '<div class="timeline-label-col" style="padding-left:' + (12 + indentPx) + 'px;">';
+                            html += '<span class="stage-picker-dot ' + dotCls + '" aria-hidden="true"></span>';
+                            html += '<span class="timeline-row-name">' + escapeHtml(middleEllipsis(row.name, 28)) + '</span>';
+                            if (row.syntheticType) {
+                                html += '<span class="timeline-mini-tag syn">' + escapeHtml(row.syntheticType) + '</span>';
+                            }
+                            if (row.retryCount > 0) {
+                                html += '<span class="timeline-mini-tag retry">' + row.retryCount + 'x</span>';
+                            }
+                            if (row.timedOut) {
+                                html += '<span class="timeline-mini-tag timeout">TO</span>';
+                            }
+                            html += '</div>';
+                            html += '<div class="timeline-track-col">';
+                            html += '<div class="timeline-grid-lines" aria-hidden="true"><span></span><span></span><span></span></div>';
+                            if (row.waitWidthPct > 0.25) {
+                                html += '<div class="timeline-wait-bar" style="left:' + row.waitLeftPct.toFixed(2) + '%; width:' + row.waitWidthPct.toFixed(2) + '%;" title="Agent queue wait: ' + escapeHtml(formatDuration(row.agentAllocationMillis)) + '"></div>';
+                            }
+                            html += '<div class="timeline-exec-bar status-' + escapeHtml(st) + '" style="left:' + row.leftPct.toFixed(2) + '%; width:' + row.widthPct.toFixed(2) + '%;">';
+                            if (row.widthPct >= 10) {
+                                html += '<span class="timeline-bar-label">' + escapeHtml(formatDuration(row.durationMillis)) + '</span>';
+                            }
+                            html += '</div>';
+                            html += '</div>';
+                            html += '<div class="timeline-dur-col">' + escapeHtml(formatDuration(row.durationMillis)) + '</div>';
+                            html += '</button>';
+                        }
+                    }
+                    html += '</div>';
+
+                    if (data && data.building) {
+                        html += '<div class="timeline-legend-bar"><span class="timeline-legend-item"><span class="timeline-legend-swatch wait"></span>Agent Queue Wait</span><span class="timeline-legend-item"><span class="timeline-legend-swatch exec"></span>Stage Execution</span><span class="timeline-legend-live">Live Wall-Clock: ' + escapeHtml(formatDuration(model.spanMs)) + '</span></div>';
+                    } else {
+                        html += '<div class="timeline-legend-bar"><span class="timeline-legend-item"><span class="timeline-legend-swatch wait"></span>Agent Queue Wait</span><span class="timeline-legend-item"><span class="timeline-legend-swatch exec"></span>Stage Execution</span><span class="timeline-legend-span">Total Span: ' + escapeHtml(formatDuration(model.spanMs)) + '</span></div>';
+                    }
+                    html += '</div>';
+                    flowContainer.innerHTML = html;
+                }
+
+                function openCompareBuildsModal(baseOverride) {
+                    var modal = document.getElementById('compare-builds-modal');
+                    if (!modal) return;
+                    modal.classList.add('active');
+                    loadBuildComparison(baseOverride || cmpState.lastBase || 'lastSuccessful');
+                }
+
+                function closeCompareBuildsModal() {
+                    var modal = document.getElementById('compare-builds-modal');
+                    if (modal) modal.classList.remove('active');
+                }
+
+                function loadBuildComparison(baseBuild) {
+                    var body = document.getElementById('cmp-modal-body');
+                    if (!body) return;
+                    cmpState.lastBase = baseBuild || 'lastSuccessful';
+                    var seq = ++cmpState.requestSeq;
+                    body.innerHTML = '<div class="cmp-loading-state">Computing build diff...</div>';
+
+                    fetch(horizonBaseUrl + 'apiCompare?baseBuild=' + encodeURIComponent(cmpState.lastBase))
+                        .then(function(r) { return r.json(); })
+                        .then(function(data) {
+                            if (seq !== cmpState.requestSeq) return;
+                            renderCompareBuildsContent(data);
+                        })
+                        .catch(function(err) {
+                            if (seq !== cmpState.requestSeq) return;
+                            body.innerHTML = '<div class="cmp-empty-state">Failed to load build comparison: ' + escapeHtml(err && err.message ? err.message : 'Network error') + '</div>';
+                        });
+                }
+
+                function renderCompareBuildsContent(data) {
+                    var body = document.getElementById('cmp-modal-body');
+                    var sel = document.getElementById('cmp-base-select');
+                    var sub = document.getElementById('cmp-modal-subtitle');
+                    if (!body) return;
+
+                    // Populate baseline dropdown
+                    if (sel && data && Array.isArray(data.availableBases)) {
+                        var curVal = cmpState.lastBase || 'lastSuccessful';
+                        var opts = '<option value="lastSuccessful"' + (curVal === 'lastSuccessful' ? ' selected' : '') + '>Last Successful</option>';
+                        opts += '<option value="previous"' + (curVal === 'previous' ? ' selected' : '') + '>Previous Completed</option>';
+                        for (var b = 0; b < data.availableBases.length; b++) {
+                            var ab = data.availableBases[b];
+                            var numStr = String(ab.number);
+                            var label = '#' + numStr + ' \u00b7 ' + (ab.status || 'UNKNOWN') + ' (' + formatDuration(ab.durationMillis || 0) + ')' + (ab.isLastSuccessful ? ' \u2014 Last Successful' : '');
+                            opts += '<option value="' + escapeHtml(numStr) + '"' + (curVal === numStr ? ' selected' : '') + '>' + escapeHtml(label) + '</option>';
+                        }
+                        sel.innerHTML = opts;
+                    }
+
+                    if (!data || data.status !== 'ok') {
+                        body.innerHTML = '<div class="cmp-empty-state">' + escapeHtml((data && data.message) || 'No previous completed build available to compare against.') + '</div>';
+                        return;
+                    }
+
+                    var curB = data.currentBuild || {};
+                    var baseB = data.baseBuild || {};
+                    if (sub) {
+                        sub.textContent = 'Build #' + curB.number + ' (' + (curB.status || 'UNKNOWN') + ') vs Baseline #' + baseB.number + ' (' + (baseB.status || 'UNKNOWN') + ')';
+                    }
+
+                    var deltaMs = data.durationDeltaMillis || 0;
+                    var deltaPct = data.durationDeltaPercent;
+                    var deltaCls = deltaMs > 500 ? 'regressed' : (deltaMs < -500 ? 'improved' : 'neutral');
+                    var testDiff = data.testDiff || {};
+                    var newlyFailing = Array.isArray(testDiff.newlyFailing) ? testDiff.newlyFailing : [];
+                    var fixedTests = Array.isArray(testDiff.fixed) ? testDiff.fixed : [];
+                    var paramDiffs = Array.isArray(data.parameterDiffs) ? data.parameterDiffs : [];
+                    var commits = Array.isArray(data.commitsBetween) ? data.commitsBetween : [];
+                    var stageDiffs = Array.isArray(data.stageDiffs) ? data.stageDiffs : [];
+                    var agentDiff = data.agentDiff || {};
+
+                    var html = '<div class="cmp-summary-grid">';
+                    html += '<div class="cmp-stat-card"><span class="cmp-stat-label">Status Shift</span><div class="cmp-stat-val"><span class="cmp-status-pill status-' + escapeHtml(baseB.status || 'UNKNOWN') + '">#' + baseB.number + ' ' + escapeHtml(baseB.status || 'UNKNOWN') + '</span> <span class="cmp-arrow">\u2192</span> <span class="cmp-status-pill status-' + escapeHtml(curB.status || 'UNKNOWN') + '">#' + curB.number + ' ' + escapeHtml(curB.status || 'UNKNOWN') + '</span></div></div>';
+                    html += '<div class="cmp-stat-card"><span class="cmp-stat-label">Duration Delta</span><div class="cmp-stat-val"><span class="cmp-delta-pill ' + deltaCls + '">' + escapeHtml(formatDurationDelta(deltaMs, deltaPct)) + '</span><span class="cmp-stat-sub">' + escapeHtml(formatDuration(baseB.durationMillis || 0)) + ' \u2192 ' + escapeHtml(formatDuration(curB.durationMillis || 0)) + '</span></div></div>';
+                    html += '<div class="cmp-stat-card"><span class="cmp-stat-label">Test Regressions</span><div class="cmp-stat-val"><span class="cmp-delta-pill ' + (newlyFailing.length > 0 ? 'regressed' : 'neutral') + '">' + newlyFailing.length + ' new fail</span>' + (fixedTests.length > 0 ? (' <span class="cmp-delta-pill improved">' + fixedTests.length + ' fixed</span>') : '') + '</div></div>';
+                    html += '<div class="cmp-stat-card"><span class="cmp-stat-label">Changes</span><div class="cmp-stat-val"><span>' + paramDiffs.length + ' param' + (paramDiffs.length === 1 ? '' : 's') + '</span> \u00b7 <span>' + commits.length + ' commit' + (commits.length === 1 ? '' : 's') + '</span></div></div>';
+                    html += '</div>';
+
+                    // 1. Stage Diffs
+                    html += '<div class="cmp-section"><h4 class="cmp-section-title">Stage Regressions &amp; Duration Diff (' + stageDiffs.length + ')</h4>';
+                    if (stageDiffs.length === 0) {
+                        html += '<div class="cmp-muted">No stages recorded.</div>';
+                    } else {
+                        html += '<div class="cmp-table">';
+                        for (var s = 0; s < stageDiffs.length; s++) {
+                            var sd = stageDiffs[s];
+                            var cType = sd.changeType || 'UNCHANGED';
+                            var badgeCls = (cType === 'STATUS_REGRESSED' || cType === 'SLOWER') ? 'regressed'
+                                : ((cType === 'STATUS_FIXED' || cType === 'FASTER') ? 'improved'
+                                : ((cType === 'ADDED' || cType === 'REMOVED' || cType === 'STATUS_CHANGED') ? 'changed' : 'neutral'));
+                            var clickable = sd.stageId ? (' data-phase3-action="compare-jump-stage" data-stage-id="' + escapeHtml(sd.stageId) + '"') : '';
+                            html += '<div class="cmp-stage-row' + (sd.stageId ? ' clickable' : '') + '"' + clickable + '>';
+                            html += '<div class="cmp-stage-info">';
+                            if (sd.parentStageName) html += '<span class="cmp-stage-parent">' + escapeHtml(sd.parentStageName) + ' / </span>';
+                            html += '<span class="cmp-stage-name">' + escapeHtml(sd.stageName || 'Stage') + '</span>';
+                            html += '<span class="cmp-change-tag ' + badgeCls + '">' + escapeHtml(cType.replace('_', ' ')) + '</span>';
+                            html += '</div>';
+                            html += '<div class="cmp-stage-metrics">';
+                            html += '<span class="cmp-stage-durs">' + escapeHtml(formatDuration(sd.baseDurationMillis || 0)) + ' \u2192 ' + escapeHtml(formatDuration(sd.currentDurationMillis || 0)) + '</span>';
+                            html += '<span class="cmp-delta-pill ' + badgeCls + '">' + escapeHtml(formatDurationDelta(sd.deltaMillis || 0, sd.deltaPercent)) + '</span>';
+                            html += '</div>';
+                            html += '</div>';
+                        }
+                        html += '</div>';
+                    }
+                    html += '</div>';
+
+                    // 2. Test Regressions
+                    if (newlyFailing.length > 0 || fixedTests.length > 0) {
+                        html += '<div class="cmp-section"><h4 class="cmp-section-title">Test Regressions &amp; Fixes</h4>';
+                        for (var nf = 0; nf < newlyFailing.length; nf++) {
+                            var nt = newlyFailing[nf];
+                            html += '<div class="cmp-item-row"><span class="cmp-change-tag regressed">NEW FAIL</span><span class="cmp-mono">' + escapeHtml((nt.className ? (nt.className + '.') : '') + nt.name) + '</span></div>';
+                        }
+                        for (var fx = 0; fx < fixedTests.length; fx++) {
+                            var ft = fixedTests[fx];
+                            html += '<div class="cmp-item-row"><span class="cmp-change-tag improved">FIXED</span><span class="cmp-mono">' + escapeHtml((ft.className ? (ft.className + '.') : '') + ft.name) + '</span></div>';
+                        }
+                        html += '</div>';
+                    }
+
+                    // 3. Parameter Changes
+                    if (paramDiffs.length > 0) {
+                        html += '<div class="cmp-section"><h4 class="cmp-section-title">Parameter Changes (' + paramDiffs.length + ')</h4>';
+                        for (var p = 0; p < paramDiffs.length; p++) {
+                            var pd = paramDiffs[p];
+                            html += '<div class="cmp-item-row"><span class="cmp-change-tag changed">' + escapeHtml(pd.changeType || 'CHANGED') + '</span><strong>' + escapeHtml(pd.name) + '</strong>: <code class="cmp-mono">' + escapeHtml(pd.baseValue || '(none)') + '</code> \u2192 <code class="cmp-mono">' + escapeHtml(pd.currentValue || '(removed)') + '</code></div>';
+                        }
+                        html += '</div>';
+                    }
+
+                    // 4. Agent Changes
+                    var addedAg = Array.isArray(agentDiff.added) ? agentDiff.added : [];
+                    var removedAg = Array.isArray(agentDiff.removed) ? agentDiff.removed : [];
+                    if (addedAg.length > 0 || removedAg.length > 0) {
+                        html += '<div class="cmp-section"><h4 class="cmp-section-title">Agent Changes</h4>';
+                        for (var aa = 0; aa < addedAg.length; aa++) {
+                            html += '<div class="cmp-item-row"><span class="cmp-change-tag changed">ADDED</span><span>' + escapeHtml(addedAg[aa]) + '</span></div>';
+                        }
+                        for (var ra = 0; ra < removedAg.length; ra++) {
+                            html += '<div class="cmp-item-row"><span class="cmp-change-tag neutral">REMOVED</span><span>' + escapeHtml(removedAg[ra]) + '</span></div>';
+                        }
+                        html += '</div>';
+                    }
+
+                    // 5. Commits in Between
+                    if (commits.length > 0) {
+                        html += '<div class="cmp-section"><h4 class="cmp-section-title">Commits Between #' + baseB.number + ' and #' + curB.number + ' (' + commits.length + ')</h4>';
+                        for (var cm = 0; cm < commits.length; cm++) {
+                            var c = commits[cm];
+                            var shortSha = c.sha ? String(c.sha).slice(0, 8) : '';
+                            html += '<div class="cmp-item-row"><span class="cmp-change-tag neutral">#' + escapeHtml(String(c.buildNumber || '')) + '</span>' + (shortSha ? ('<code class="cmp-mono">' + escapeHtml(shortSha) + '</code> ') : '') + '<span>' + escapeHtml(c.message || '(no message)') + '</span>' + (c.author ? (' <span class="cmp-muted">\u2014 ' + escapeHtml(c.author) + '</span>') : '') + '</div>';
+                        }
+                        html += '</div>';
+                    }
+
+                    body.innerHTML = html;
+                }
+
+                function openCommandPalette() {
+                    var modal = document.getElementById('command-palette-modal');
+                    var input = document.getElementById('cmdp-input');
+                    if (!modal) return;
+                    cmdpState.items = buildCommandPaletteItems(graphData || {});
+                    cmdpState.filtered = filterCommandPaletteItems(cmdpState.items, '', 30);
+                    cmdpState.activeIndex = 0;
+                    modal.classList.add('active');
+                    if (input) {
+                        input.value = '';
+                        setTimeout(function() { input.focus(); }, 20);
+                    }
+                    renderCommandPaletteResults();
+                }
+
+                function closeCommandPalette() {
+                    var modal = document.getElementById('command-palette-modal');
+                    if (modal) modal.classList.remove('active');
+                }
+
+                function renderCommandPaletteResults() {
+                    var listEl = document.getElementById('cmdp-results');
+                    if (!listEl) return;
+                    var items = cmdpState.filtered;
+                    if (!items || items.length === 0) {
+                        listEl.innerHTML = '<div class="cmdp-empty">No matching stages, tests, artifacts, or actions.</div>';
+                        return;
+                    }
+                    var html = '';
+                    var lastCat = '';
+                    for (var i = 0; i < items.length; i++) {
+                        var it = items[i];
+                        if (it.category !== lastCat) {
+                            lastCat = it.category;
+                            html += '<div class="cmdp-group-label">' + escapeHtml(lastCat) + '</div>';
+                        }
+                        var activeCls = (i === cmdpState.activeIndex) ? ' active' : '';
+                        var dotCls = 'dot-success';
+                        if (it.status === 'FAILED' || it.status === 'FAILURE') dotCls = 'dot-failed';
+                        else if (it.status === 'UNSTABLE') dotCls = 'dot-unstable';
+                        else if (it.status === 'IN_PROGRESS') dotCls = 'dot-in-progress';
+                        else if (it.status === 'PAUSED_INPUT') dotCls = 'dot-paused-input';
+                        else if (it.status === 'ABORTED' || (it.status && it.status.indexOf('SKIPPED') !== -1)) dotCls = 'dot-skipped';
+
+                        html += '<button type="button" class="cmdp-item' + activeCls + '" role="option" aria-selected="' + (i === cmdpState.activeIndex ? 'true' : 'false') + '" data-phase3-action="cmdp-exec" data-cmdp-idx="' + i + '">';
+                        html += '<span class="cmdp-item-left">';
+                        if (it.kind === 'stage' || it.kind === 'test') {
+                            html += '<span class="stage-picker-dot ' + dotCls + '" aria-hidden="true"></span>';
+                        } else {
+                            html += '<svg class="cmdp-item-icon" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><polyline points="9 18 15 12 9 6"/></svg>';
+                        }
+                        html += '<span class="cmdp-item-text">';
+                        html += '<span class="cmdp-item-title">' + escapeHtml(it.title) + '</span>';
+                        if (it.subtitle) {
+                            html += '<span class="cmdp-item-sub">' + escapeHtml(it.subtitle) + '</span>';
+                        }
+                        html += '</span>';
+                        html += '</span>';
+                        html += '<span class="cmdp-item-cat">' + escapeHtml(it.category) + '</span>';
+                        html += '</button>';
+                    }
+                    listEl.innerHTML = html;
+                }
+
+                function executeCommandPaletteItem(index) {
+                    var item = cmdpState.filtered[index];
+                    closeCommandPalette();
+                    if (!item) return;
+                    if (item.kind === 'stage' && item.stageId) {
+                        selectStage(item.stageId);
+                        return;
+                    }
+                    if (item.kind === 'test') {
+                        setTestsFilter('FAILED');
+                        openTestsModal();
+                        return;
+                    }
+                    if (item.kind === 'artifact') {
+                        if (item.relativePath && typeof openArtifactPreview === 'function') {
+                            openArtifactPreview(item.relativePath, item.fileName || item.title);
+                        } else {
+                            openArtifactsModal(null);
+                        }
+                        return;
+                    }
+                    if (item.kind === 'action') {
+                        switch (item.action) {
+                            case 'open-log-search': openGlobalLogSearchModal(); break;
+                            case 'open-compare': openCompareBuildsModal(); break;
+                            case 'layout-timeline': setLayoutMode('timeline'); break;
+                            case 'layout-wrap': setLayoutMode('wrap'); break;
+                            case 'layout-scroll': setLayoutMode('scroll'); break;
+                            case 'toggle-density': setDensity(currentDensity === 'compact' ? 'comfort' : 'compact'); break;
+                            case 'toggle-fullscreen': toggleScreenMode(); break;
+                            case 'toggle-skipped': toggleHideSkipped(!hideSkipped); break;
+                            case 'toggle-synthetic': toggleHideSynthetic(!hideSynthetic); break;
+                            case 'export-png': exportPipelineCanvas('png'); break;
+                            case 'export-svg': exportPipelineCanvas('svg'); break;
+                            case 'export-json': exportPipelineJson(); break;
+                            case 'nav-prev': navigateBuild('prev'); break;
+                            case 'nav-next': navigateBuild('next'); break;
+                        }
+                    }
+                }
+
+                window.openCompareBuildsModal = openCompareBuildsModal;
+                window.closeCompareBuildsModal = closeCompareBuildsModal;
+                window.openCommandPalette = openCommandPalette;
+                window.closeCommandPalette = closeCommandPalette;
+
                 (function bindPhase1DelegatedEvents() {
                     if (typeof document === 'undefined' || document.__horizonPhase1Bound) return;
                     document.__horizonPhase1Bound = true;
@@ -6646,6 +7330,52 @@
                         if (target.getAttribute && target.getAttribute('data-phase2-backdrop') === 'close-log-search') {
                             closeGlobalLogSearchModal();
                             return;
+                        }
+                        if (target.getAttribute && target.getAttribute('data-phase3-backdrop') === 'close-compare') {
+                            closeCompareBuildsModal();
+                            return;
+                        }
+                        if (target.getAttribute && target.getAttribute('data-phase3-backdrop') === 'close-cmd-palette') {
+                            closeCommandPalette();
+                            return;
+                        }
+
+                        var p3ActionEl = target.closest('[data-phase3-action]');
+                        if (p3ActionEl) {
+                            var p3Action = p3ActionEl.getAttribute('data-phase3-action');
+                            if (p3Action === 'open-compare') {
+                                ev.stopPropagation();
+                                openCompareBuildsModal();
+                                return;
+                            }
+                            if (p3Action === 'close-compare') {
+                                ev.stopPropagation();
+                                closeCompareBuildsModal();
+                                return;
+                            }
+                            if (p3Action === 'compare-jump-stage') {
+                                ev.stopPropagation();
+                                var cmpStageId = p3ActionEl.getAttribute('data-stage-id');
+                                closeCompareBuildsModal();
+                                if (cmpStageId) selectStage(cmpStageId);
+                                return;
+                            }
+                            if (p3Action === 'open-cmd-palette') {
+                                ev.stopPropagation();
+                                openCommandPalette();
+                                return;
+                            }
+                            if (p3Action === 'cmdp-exec') {
+                                ev.stopPropagation();
+                                executeCommandPaletteItem(parseInt(p3ActionEl.getAttribute('data-cmdp-idx') || '0', 10));
+                                return;
+                            }
+                            if (p3Action === 'timeline-select-stage') {
+                                ev.stopPropagation();
+                                var tStageId = p3ActionEl.getAttribute('data-stage-id');
+                                if (tStageId) selectStage(tStageId);
+                                return;
+                            }
                         }
 
                         var p2ActionEl = target.closest('[data-phase2-action]');
@@ -6878,6 +7608,10 @@
                             toggleHideSynthetic(target.checked);
                             return;
                         }
+                        if (target.getAttribute('data-phase3-change') === 'change-compare-base') {
+                            loadBuildComparison(target.value);
+                            return;
+                        }
                         if (target.getAttribute('data-h-change') === 'toggleHideSkipped') {
                             toggleHideSkipped(target.checked);
                         }
@@ -6893,6 +7627,12 @@
                         if (target.id === 'global-log-search-input') {
                             var clr = document.getElementById('gls-clear-btn');
                             if (clr) clr.style.display = target.value ? '' : 'none';
+                            return;
+                        }
+                        if (target.id === 'cmdp-input') {
+                            cmdpState.filtered = filterCommandPaletteItems(cmdpState.items, target.value, 30);
+                            cmdpState.activeIndex = 0;
+                            renderCommandPaletteResults();
                             return;
                         }
                         var hInp = target.getAttribute('data-h-input');
@@ -6912,12 +7652,50 @@
                     });
 
                     document.addEventListener('keydown', function(ev) {
+                        if ((ev.ctrlKey || ev.metaKey) && !ev.shiftKey && !ev.altKey && (ev.key === 'k' || ev.key === 'K')) {
+                            ev.preventDefault();
+                            var cmdpModal = document.getElementById('command-palette-modal');
+                            if (cmdpModal && cmdpModal.classList.contains('active')) {
+                                closeCommandPalette();
+                            } else {
+                                openCommandPalette();
+                            }
+                            return;
+                        }
                         if ((ev.ctrlKey || ev.metaKey) && ev.shiftKey && (ev.key === 'F' || ev.key === 'f')) {
                             ev.preventDefault();
                             openGlobalLogSearchModal();
                             return;
                         }
                         var target = ev.target;
+                        if (target && target.id === 'cmdp-input') {
+                            if (ev.key === 'Escape') {
+                                ev.preventDefault();
+                                closeCommandPalette();
+                                return;
+                            }
+                            if (ev.key === 'ArrowDown') {
+                                ev.preventDefault();
+                                if (cmdpState.filtered.length > 0) {
+                                    cmdpState.activeIndex = (cmdpState.activeIndex + 1) % cmdpState.filtered.length;
+                                    renderCommandPaletteResults();
+                                }
+                                return;
+                            }
+                            if (ev.key === 'ArrowUp') {
+                                ev.preventDefault();
+                                if (cmdpState.filtered.length > 0) {
+                                    cmdpState.activeIndex = (cmdpState.activeIndex - 1 + cmdpState.filtered.length) % cmdpState.filtered.length;
+                                    renderCommandPaletteResults();
+                                }
+                                return;
+                            }
+                            if (ev.key === 'Enter') {
+                                ev.preventDefault();
+                                executeCommandPaletteItem(cmdpState.activeIndex);
+                                return;
+                            }
+                        }
                         if (target && target.id === 'global-log-search-input' && ev.key === 'Enter') {
                             ev.preventDefault();
                             executeGlobalLogSearch();
@@ -10390,6 +11168,22 @@
                             closeExportMenu();
                             var btn = document.getElementById('btn-graph-export');
                             if (btn) btn.focus();
+                            return;
+                        }
+                    }
+                    var cmdpModalEsc = document.getElementById('command-palette-modal');
+                    if (cmdpModalEsc && cmdpModalEsc.classList.contains('active')) {
+                        if (e.key === 'Escape') {
+                            e.preventDefault();
+                            closeCommandPalette();
+                            return;
+                        }
+                    }
+                    var cmpModalEsc = document.getElementById('compare-builds-modal');
+                    if (cmpModalEsc && cmpModalEsc.classList.contains('active')) {
+                        if (e.key === 'Escape') {
+                            e.preventDefault();
+                            closeCompareBuildsModal();
                             return;
                         }
                     }

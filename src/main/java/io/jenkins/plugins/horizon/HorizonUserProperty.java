@@ -103,6 +103,7 @@ public class HorizonUserProperty extends UserProperty {
             ListBoxModel items = new ListBoxModel();
             items.add("Interactive Canvas Flow (Pan & Zoom)", "scroll");
             items.add("Wrap Flow (Multi-Row Layout)", "wrap");
+            items.add("Timeline Gantt (Wall-Clock Waterfall)", "timeline");
             return items;
         }
 

@@ -1,0 +1,37 @@
+<?jelly escape-by-default='true'?>
+<j:jelly xmlns:j="jelly:core" xmlns:f="/lib/form">
+    <f:section title="Pipeline Horizon">
+        <f:entry title="Default Theme" field="defaultTheme"
+                 description="Instance-wide default theme when a user has not chosen a personal preference.">
+            <f:select />
+        </f:entry>
+        <f:entry title="Default Graph Layout" field="defaultLayout"
+                 description="Default pipeline visualization mode for first-time viewers (Wrap Flow, Canvas Flow, or Timeline Gantt).">
+            <f:select />
+        </f:entry>
+        <f:entry title="Default Card Density" field="defaultDensity"
+                 description="Default stage card density (Expanded or Compact).">
+            <f:select />
+        </f:entry>
+        <f:entry title="Hide Skipped Stages by Default" field="defaultHideSkipped"
+                 description="Hide conditional/upstream-skipped stages unless the user toggles them on.">
+            <f:checkbox />
+        </f:entry>
+        <f:entry title="Hide Setup/Post Synthetic Stages by Default" field="defaultHideSynthetic"
+                 description="Hide passing Declarative Checkout/Tool/Post synthetic stages by default (failing setup/post stages always remain visible).">
+            <f:checkbox />
+        </f:entry>
+        <f:entry title="Show Job Homepage Preview Card" field="showJobFloatingBox"
+                 description="Render the compact Pipeline Horizon preview card on classic Pipeline job homepages.">
+            <f:checkbox />
+        </f:entry>
+        <f:entry title="Show Build Summary Preview Card" field="showRunSummaryCard"
+                 description="Render the compact Pipeline Horizon summary card on classic Jenkins build status pages.">
+            <f:checkbox />
+        </f:entry>
+        <f:entry title="Run Analysis Cache Capacity" field="maxCacheEntries"
+                 description="Maximum number of completed build graphs kept in memory (16 to 2048, default 256).">
+            <f:number min="16" max="2048" default="256" checkMethod="post" />
+        </f:entry>
+    </f:section>
+</j:jelly>

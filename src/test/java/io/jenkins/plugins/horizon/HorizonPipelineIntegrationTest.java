@@ -689,5 +689,85 @@ class HorizonPipelineIntegrationTest {
                 .getWebResponse().getStatusCode();
         assertEquals(400, emptyQueryStatus, "Empty query must return HTTP 400");
     }
+
+    @Test
+    void testGlobalConfigurationPersistenceAndEffectivePreferences(JenkinsRule jenkins) {
+        HorizonGlobalConfiguration cfg = HorizonGlobalConfiguration.get();
+        assertNotNull(cfg);
+        assertEquals("auto", cfg.getDefaultTheme());
+        assertEquals("wrap", cfg.getDefaultLayout());
+        assertEquals("comfort", cfg.getDefaultDensity());
+        assertTrue(cfg.isShowJobFloatingBox());
+        assertTrue(cfg.isShowRunSummaryCard());
+
+        cfg.setDefaultTheme("dark");
+        cfg.setDefaultLayout("timeline");
+        cfg.setDefaultDensity("compact");
+        cfg.setDefaultHideSkipped(true);
+        cfg.setDefaultHideSynthetic(true);
+        cfg.setShowJobFloatingBox(false);
+        cfg.setShowRunSummaryCard(false);
+        cfg.setMaxCacheEntries(5); // clamped to 16
+
+        assertEquals("dark", cfg.getDefaultTheme());
+        assertEquals("timeline", cfg.getDefaultLayout());
+        assertEquals("compact", cfg.getDefaultDensity());
+        assertTrue(cfg.isDefaultHideSkipped());
+        assertTrue(cfg.isDefaultHideSynthetic());
+        assertFalse(cfg.isShowJobFloatingBox());
+        assertFalse(cfg.isShowRunSummaryCard());
+        assertEquals(HorizonGlobalConfiguration.MIN_CACHE_ENTRIES, cfg.getMaxCacheEntries());
+
+        cfg.setMaxCacheEntries(99999);
+        assertEquals(HorizonGlobalConfiguration.MAX_CACHE_ENTRIES, cfg.getMaxCacheEntries());
+
+        // Reset back to defaults so subsequent tests are unaffected
+        cfg.setDefaultTheme("auto");
+        cfg.setDefaultLayout("wrap");
+        cfg.setDefaultDensity("comfort");
+        cfg.setDefaultHideSkipped(false);
+        cfg.setDefaultHideSynthetic(false);
+        cfg.setShowJobFloatingBox(true);
+        cfg.setShowRunSummaryCard(true);
+        cfg.setMaxCacheEntries(HorizonGlobalConfiguration.DEFAULT_MAX_CACHE_ENTRIES);
+    }
+
+    @Test
+    void testRunToRunCompareApiStageStatusAndParameterDiffs(JenkinsRule jenkins) throws Exception {
+        WorkflowJob job = jenkins.createProject(WorkflowJob.class, "phase3-compare-job");
+        job.addProperty(new hudson.model.ParametersDefinitionProperty(
+                new hudson.model.StringParameterDefinition("ENV", "staging", "Target environment")));
+        job.setDefinition(new CpsFlowDefinition(
+                "node {\n" +
+                "    stage('Build') {\n" +
+                "        echo \"Building for ${params.ENV}\"\n" +
+                "    }\n" +
+                "    stage('Test') {\n" +
+                "        if (params.ENV == 'prod') {\n" +
+                "            error('Prod integration suite failed')\n" +
+                "        }\n" +
+                "        echo 'Tests passed'\n" +
+                "    }\n" +
+                "}", true));
+
+        WorkflowRun build1 = jenkins.assertBuildStatus(Result.SUCCESS,
+                job.scheduleBuild2(0, new hudson.model.ParametersAction(
+                        new hudson.model.StringParameterValue("ENV", "staging"))).get());
+        WorkflowRun build2 = jenkins.assertBuildStatus(Result.FAILURE,
+                job.scheduleBuild2(0, new hudson.model.ParametersAction(
+                        new hudson.model.StringParameterValue("ENV", "prod"))).get());
+        assertNotNull(build1);
+        assertNotNull(build2);
+
+        JenkinsRule.WebClient wc = jenkins.createWebClient();
+        String cmpJson = wc.goTo("job/phase3-compare-job/2/horizon/apiCompare?baseBuild=lastSuccessful", "application/json")
+                .getWebResponse().getContentAsString();
+        assertTrue(cmpJson.contains("\"status\":\"ok\""), "Compare API should return ok: " + cmpJson);
+        assertTrue(cmpJson.contains("\"number\":1"), "Baseline should resolve to last successful build #1");
+        assertTrue(cmpJson.contains("\"changeType\":\"STATUS_REGRESSED\""), "Failing Test stage must be flagged as STATUS_REGRESSED");
+        assertTrue(cmpJson.contains("\"name\":\"ENV\""), "Parameter diff must include ENV");
+        assertTrue(cmpJson.contains("\"baseValue\":\"staging\"") && cmpJson.contains("\"currentValue\":\"prod\""),
+                "Parameter diff must show staging -> prod transition");
+    }
 }
 

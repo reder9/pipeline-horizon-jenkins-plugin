@@ -1,6 +1,7 @@
 <?jelly escape-by-default='true'?>
 <j:jelly xmlns:j="jelly:core" xmlns:st="jelly:stapler" xmlns:d="jelly:define" xmlns:l="/lib/layout" xmlns:t="/lib/hudson" xmlns:f="/lib/form">
     <j:set var="action" value="${from != null ? from : it}" />
+    <j:if test="${action.showRunSummaryCard}">
     <j:set var="details" value="${action.cachedRunPreview}" />
     <j:set var="headerSummary" value="${details != null ? details : action.fastRunSummary}" />
     <j:set var="isPreviewPending" value="${details == null and headerSummary != null}" />
@@ -104,4 +105,5 @@
             <script defer="defer" src="${resURL}/plugin/pipeline-horizon/js/horizon-float.js"></script>
         </j:if>
     </t:summary>
+    </j:if>
 </j:jelly>

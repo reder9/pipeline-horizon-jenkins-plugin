@@ -77,6 +77,10 @@ public class HorizonJobAction implements Action {
         return io.jenkins.plugins.horizon.analysis.PipelineGraphAnalyzer.formatDuration(millis);
     }
 
+    public boolean isShowJobFloatingBox() {
+        return HorizonGlobalConfiguration.get().isShowJobFloatingBox();
+    }
+
     /**
      * REST API: Returns lightweight preview metadata and stages for the latest build
      * to hydrate {@code floatingBox.jelly} asynchronously on cold cache or active runs.

@@ -27,6 +27,7 @@ import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -122,7 +123,7 @@ public class HorizonRunAction implements RunAction2 {
             Collections.synchronizedMap(new LinkedHashMap<String, CachedRunAnalysis>(128, 0.75f, true) {
                 @Override
                 protected boolean removeEldestEntry(Map.Entry<String, CachedRunAnalysis> eldest) {
-                    return size() > 256;
+                    return size() > HorizonGlobalConfiguration.get().getMaxCacheEntries();
                 }
             });
 
@@ -1053,6 +1054,502 @@ public class HorizonRunAction implements RunAction2 {
     }
 
     /**
+     * REST API: Compares this build against a baseline build (default: lastSuccessful, or previous, or explicit build number).
+     * Returns stage duration/status regressions, newly failing/fixed tests, parameter changes, agent diffs, and commits in between.
+     */
+    public void doApiCompare(StaplerRequest2 req, StaplerResponse2 rsp,
+                             @QueryParameter(fixEmpty = true) String baseBuild) throws IOException {
+        rsp.setContentType("application/json;charset=UTF-8");
+        rsp.setHeader("Cache-Control", "no-cache, no-store, must-revalidate");
+        if (run != null) {
+            run.checkPermission(Item.READ);
+        }
+        if (!(run instanceof WorkflowRun)) {
+            rsp.setStatus(400);
+            JSONObject err = new JSONObject();
+            err.put("status", "error");
+            err.put("message", "Build comparison is only supported for Pipeline runs.");
+            rsp.getWriter().write(err.toString());
+            return;
+        }
+        if (baseBuild == null && req != null) {
+            baseBuild = req.getParameter("baseBuild");
+        }
+
+        WorkflowRun curRun = (WorkflowRun) run;
+        org.jenkinsci.plugins.workflow.job.WorkflowJob job = curRun.getParent();
+        WorkflowRun lastSuccess = job.getLastSuccessfulBuild();
+        int lastSuccessNum = lastSuccess != null ? lastSuccess.getNumber() : -1;
+
+        // Collect up to 15 recent comparable builds for the baseline switcher dropdown
+        JSONArray availableBases = new JSONArray();
+        WorkflowRun walker = job.getLastBuild();
+        int scanned = 0;
+        while (walker != null && availableBases.size() < 15 && scanned++ < 40) {
+            if (walker.getNumber() != curRun.getNumber() && !walker.isBuilding()) {
+                JSONObject b = new JSONObject();
+                b.put("number", walker.getNumber());
+                hudson.model.Result r = walker.getResult();
+                b.put("status", r != null ? r.toString() : "UNKNOWN");
+                b.put("durationMillis", walker.getDuration());
+                b.put("timestamp", walker.getTimeInMillis());
+                b.put("isLastSuccessful", walker.getNumber() == lastSuccessNum);
+                availableBases.add(b);
+            }
+            walker = walker.getPreviousBuild();
+        }
+
+        WorkflowRun resolvedBase = resolveBaselineRun(curRun, job, baseBuild);
+        if (resolvedBase == null) {
+            JSONObject empty = new JSONObject();
+            empty.put("status", "no_baseline");
+            empty.put("message", "No previous completed build is available to compare against.");
+            empty.put("availableBases", availableBases);
+            rsp.getWriter().write(empty.toString());
+            return;
+        }
+
+        RunDetailsModel curDetails = getOrBuildRunDetails(curRun, true);
+        RunDetailsModel baseDetails = getOrBuildRunDetails(resolvedBase, true);
+
+        JSONObject payload = buildRunComparisonJson(curRun, resolvedBase, curDetails, baseDetails, availableBases);
+        rsp.getWriter().write(payload.toString());
+    }
+
+    private static WorkflowRun resolveBaselineRun(
+            WorkflowRun curRun,
+            org.jenkinsci.plugins.workflow.job.WorkflowJob job,
+            String baseBuildParam) {
+        if (baseBuildParam != null && !baseBuildParam.trim().isEmpty()) {
+            String trimmed = baseBuildParam.trim();
+            if ("previous".equalsIgnoreCase(trimmed)) {
+                return curRun.getPreviousCompletedBuild();
+            }
+            if (!"lastSuccessful".equalsIgnoreCase(trimmed)) {
+                try {
+                    int targetNum = Integer.parseInt(trimmed);
+                    WorkflowRun explicit = job.getBuildByNumber(targetNum);
+                    if (explicit != null && explicit.getNumber() != curRun.getNumber()) {
+                        return explicit;
+                    }
+                    return null;
+                } catch (NumberFormatException ignored) {
+                    return null;
+                }
+            }
+        }
+        // Default: lastSuccessfulBuild (if different from current), else previousSuccessfulBuild, else previousCompletedBuild
+        WorkflowRun lastSuccess = job.getLastSuccessfulBuild();
+        if (lastSuccess != null && lastSuccess.getNumber() != curRun.getNumber()) {
+            return lastSuccess;
+        }
+        WorkflowRun prevSuccess = curRun.getPreviousSuccessfulBuild();
+        if (prevSuccess != null) {
+            return prevSuccess;
+        }
+        return curRun.getPreviousCompletedBuild();
+    }
+
+    private static final class FlatCompareStage {
+        final String key;
+        final String id;
+        final String name;
+        final String parentName;
+        final String status;
+        final long durationMillis;
+
+        FlatCompareStage(String key, String id, String name, String parentName, String status, long durationMillis) {
+            this.key = key;
+            this.id = id;
+            this.name = name;
+            this.parentName = parentName;
+            this.status = status;
+            this.durationMillis = durationMillis;
+        }
+    }
+
+    static JSONObject buildRunComparisonJson(
+            WorkflowRun curRun,
+            WorkflowRun baseRun,
+            RunDetailsModel curDetails,
+            RunDetailsModel baseDetails,
+            JSONArray availableBases) {
+        JSONObject out = new JSONObject();
+        out.put("status", "ok");
+        out.put("availableBases", availableBases != null ? availableBases : new JSONArray());
+
+        long curDur = curDetails != null ? curDetails.getDuration() : (curRun != null ? curRun.getDuration() : 0L);
+        long baseDur = baseDetails != null ? baseDetails.getDuration() : (baseRun != null ? baseRun.getDuration() : 0L);
+        long durDelta = curDur - baseDur;
+        Double durDeltaPct = baseDur > 0L ? (durDelta * 100.0 / baseDur) : null;
+
+        JSONObject curMeta = new JSONObject();
+        curMeta.put("number", curRun != null ? curRun.getNumber() : 0);
+        curMeta.put("status", curDetails != null && curDetails.getResult() != null ? curDetails.getResult() : "UNKNOWN");
+        curMeta.put("durationMillis", curDur);
+        out.put("currentBuild", curMeta);
+
+        JSONObject baseMeta = new JSONObject();
+        baseMeta.put("number", baseRun != null ? baseRun.getNumber() : 0);
+        baseMeta.put("status", baseDetails != null && baseDetails.getResult() != null ? baseDetails.getResult() : "UNKNOWN");
+        baseMeta.put("durationMillis", baseDur);
+        if (baseRun != null) {
+            String u = baseRun.getUrl();
+            String cleanU = u.endsWith("/") ? u : (u + "/");
+            baseMeta.put("url", cleanU);
+            baseMeta.put("horizonUrl", cleanU + "horizon/");
+        }
+        out.put("baseBuild", baseMeta);
+
+        out.put("durationDeltaMillis", durDelta);
+        if (durDeltaPct != null) {
+            out.put("durationDeltaPercent", Math.round(durDeltaPct * 10.0) / 10.0);
+        }
+
+        // 1. Stage Diffs
+        List<FlatCompareStage> curStages = new ArrayList<>();
+        List<FlatCompareStage> baseStages = new ArrayList<>();
+        flattenStagesForCompare(curDetails != null ? curDetails.getStages() : null, "", curStages);
+        flattenStagesForCompare(baseDetails != null ? baseDetails.getStages() : null, "", baseStages);
+
+        Map<String, FlatCompareStage> baseByKey = new LinkedHashMap<>();
+        for (FlatCompareStage bs : baseStages) {
+            baseByKey.put(bs.key, bs);
+        }
+        Set<String> matchedBaseKeys = new HashSet<>();
+        List<JSONObject> stageDiffList = new ArrayList<>();
+
+        for (FlatCompareStage cs : curStages) {
+            FlatCompareStage bs = baseByKey.get(cs.key);
+            JSONObject sd = new JSONObject();
+            sd.put("stageId", cs.id);
+            sd.put("stageName", cs.name);
+            sd.put("parentStageName", cs.parentName);
+            sd.put("currentStatus", cs.status);
+            sd.put("currentDurationMillis", cs.durationMillis);
+
+            if (bs == null) {
+                sd.put("baseStatus", "");
+                sd.put("baseDurationMillis", 0L);
+                sd.put("deltaMillis", cs.durationMillis);
+                sd.put("changeType", "ADDED");
+                sd.put("sortRank", 3);
+            } else {
+                matchedBaseKeys.add(cs.key);
+                sd.put("baseStatus", bs.status);
+                sd.put("baseDurationMillis", bs.durationMillis);
+                long delta = cs.durationMillis - bs.durationMillis;
+                sd.put("deltaMillis", delta);
+                if (bs.durationMillis > 0L) {
+                    sd.put("deltaPercent", Math.round((delta * 1000.0) / bs.durationMillis) / 10.0);
+                }
+                boolean statusDiff = !cs.status.equalsIgnoreCase(bs.status);
+                if (statusDiff && isWorseStageStatus(cs.status, bs.status)) {
+                    sd.put("changeType", "STATUS_REGRESSED");
+                    sd.put("sortRank", 0);
+                } else if (statusDiff && isBetterStageStatus(cs.status, bs.status)) {
+                    sd.put("changeType", "STATUS_FIXED");
+                    sd.put("sortRank", 4);
+                } else if (statusDiff) {
+                    sd.put("changeType", "STATUS_CHANGED");
+                    sd.put("sortRank", 1);
+                } else if (delta >= 500L && (bs.durationMillis <= 0L || (delta * 100.0 / bs.durationMillis) >= 15.0)) {
+                    sd.put("changeType", "SLOWER");
+                    sd.put("sortRank", 2);
+                } else if (delta <= -500L && bs.durationMillis > 0L && (Math.abs(delta) * 100.0 / bs.durationMillis) >= 15.0) {
+                    sd.put("changeType", "FASTER");
+                    sd.put("sortRank", 5);
+                } else {
+                    sd.put("changeType", "UNCHANGED");
+                    sd.put("sortRank", 6);
+                }
+            }
+            stageDiffList.add(sd);
+        }
+
+        for (FlatCompareStage bs : baseStages) {
+            if (matchedBaseKeys.contains(bs.key)) {
+                continue;
+            }
+            JSONObject sd = new JSONObject();
+            sd.put("stageId", "");
+            sd.put("stageName", bs.name);
+            sd.put("parentStageName", bs.parentName);
+            sd.put("baseStatus", bs.status);
+            sd.put("currentStatus", "");
+            sd.put("baseDurationMillis", bs.durationMillis);
+            sd.put("currentDurationMillis", 0L);
+            sd.put("deltaMillis", -bs.durationMillis);
+            sd.put("changeType", "REMOVED");
+            sd.put("sortRank", 3);
+            stageDiffList.add(sd);
+        }
+
+        stageDiffList.sort((a, b) -> {
+            int ra = a.optInt("sortRank", 9);
+            int rb = b.optInt("sortRank", 9);
+            if (ra != rb) {
+                return Integer.compare(ra, rb);
+            }
+            return Long.compare(Math.abs(b.optLong("deltaMillis", 0L)), Math.abs(a.optLong("deltaMillis", 0L)));
+        });
+        JSONArray stageDiffsArr = new JSONArray();
+        for (JSONObject sd : stageDiffList) {
+            sd.remove("sortRank");
+            stageDiffsArr.add(sd);
+        }
+        out.put("stageDiffs", stageDiffsArr);
+
+        // 2. Test Regressions Diff
+        out.put("testDiff", computeTestDiffJson(
+                curDetails != null ? curDetails.getTestCases() : null,
+                baseDetails != null ? baseDetails.getTestCases() : null,
+                curDetails != null ? curDetails.getTotalTests() : 0,
+                baseDetails != null ? baseDetails.getTotalTests() : 0,
+                curDetails != null ? curDetails.getFailedTests() : 0,
+                baseDetails != null ? baseDetails.getFailedTests() : 0));
+
+        // 3. Parameter Diff
+        out.put("parameterDiffs", computeParameterDiffJson(
+                curDetails != null ? curDetails.getBuildParameters() : null,
+                baseDetails != null ? baseDetails.getBuildParameters() : null));
+
+        // 4. Agent Diff
+        Set<String> curAgents = new java.util.LinkedHashSet<>(
+                curDetails != null && curDetails.getAgentsUsed() != null ? curDetails.getAgentsUsed() : Collections.emptyList());
+        Set<String> baseAgents = new java.util.LinkedHashSet<>(
+                baseDetails != null && baseDetails.getAgentsUsed() != null ? baseDetails.getAgentsUsed() : Collections.emptyList());
+        JSONArray addedAgents = new JSONArray();
+        JSONArray removedAgents = new JSONArray();
+        JSONArray commonAgents = new JSONArray();
+        for (String a : curAgents) {
+            if (baseAgents.contains(a)) {
+                commonAgents.add(a);
+            } else {
+                addedAgents.add(a);
+            }
+        }
+        for (String a : baseAgents) {
+            if (!curAgents.contains(a)) {
+                removedAgents.add(a);
+            }
+        }
+        JSONObject agentDiff = new JSONObject();
+        agentDiff.put("added", addedAgents);
+        agentDiff.put("removed", removedAgents);
+        agentDiff.put("common", commonAgents);
+        out.put("agentDiff", agentDiff);
+
+        // 5. Commits in between (baseRun.number, curRun.number]
+        out.put("commitsBetween", collectCommitsBetween(curRun, baseRun));
+
+        return out;
+    }
+
+    private static void flattenStagesForCompare(List<StageModel> stages, String parentPath, List<FlatCompareStage> out) {
+        if (stages == null || stages.isEmpty()) {
+            return;
+        }
+        Map<String, Integer> occByName = new HashMap<>();
+        for (StageModel st : stages) {
+            if (st == null) {
+                continue;
+            }
+            String name = st.getName() != null ? st.getName().trim() : "Stage";
+            int occ = occByName.merge(name, 1, Integer::sum);
+            String key = parentPath.isEmpty() ? (name + "##" + occ) : (parentPath + " / " + name + "##" + occ);
+            if (st.getChildren() != null && !st.getChildren().isEmpty()) {
+                String nextParent = parentPath.isEmpty() ? name : (parentPath + " / " + name);
+                flattenStagesForCompare(st.getChildren(), nextParent, out);
+            } else {
+                out.add(new FlatCompareStage(
+                        key,
+                        st.getId() != null ? st.getId() : "",
+                        name,
+                        parentPath,
+                        st.getStatus() != null ? st.getStatus() : "SUCCESS",
+                        st.getDurationMillis()));
+            }
+        }
+    }
+
+    private static int statusSeverityRank(String st) {
+        if (st == null) {
+            return 2;
+        }
+        String u = st.toUpperCase(java.util.Locale.ROOT);
+        if ("FAILED".equals(u) || "FAILURE".equals(u)) return 4;
+        if ("ABORTED".equals(u)) return 3;
+        if ("UNSTABLE".equals(u)) return 2;
+        if ("SUCCESS".equals(u)) return 0;
+        return 1;
+    }
+
+    private static boolean isWorseStageStatus(String cur, String base) {
+        return statusSeverityRank(cur) > statusSeverityRank(base);
+    }
+
+    private static boolean isBetterStageStatus(String cur, String base) {
+        return statusSeverityRank(cur) < statusSeverityRank(base);
+    }
+
+    private static JSONObject computeTestDiffJson(
+            List<io.jenkins.plugins.horizon.model.TestCaseModel> curTests,
+            List<io.jenkins.plugins.horizon.model.TestCaseModel> baseTests,
+            int curTotal,
+            int baseTotal,
+            int curFailed,
+            int baseFailed) {
+        Map<String, io.jenkins.plugins.horizon.model.TestCaseModel> curFailedMap = new LinkedHashMap<>();
+        Map<String, io.jenkins.plugins.horizon.model.TestCaseModel> baseFailedMap = new LinkedHashMap<>();
+
+        if (curTests != null) {
+            for (io.jenkins.plugins.horizon.model.TestCaseModel tc : curTests) {
+                if (tc != null && ("FAILED".equalsIgnoreCase(tc.getStatus()) || "REGRESSION".equalsIgnoreCase(tc.getStatus()))) {
+                    String k = (tc.getClassName() != null ? tc.getClassName() : "") + "::" + (tc.getName() != null ? tc.getName() : "");
+                    curFailedMap.put(k, tc);
+                }
+            }
+        }
+        if (baseTests != null) {
+            for (io.jenkins.plugins.horizon.model.TestCaseModel tc : baseTests) {
+                if (tc != null && ("FAILED".equalsIgnoreCase(tc.getStatus()) || "REGRESSION".equalsIgnoreCase(tc.getStatus()))) {
+                    String k = (tc.getClassName() != null ? tc.getClassName() : "") + "::" + (tc.getName() != null ? tc.getName() : "");
+                    baseFailedMap.put(k, tc);
+                }
+            }
+        }
+
+        JSONArray newlyFailing = new JSONArray();
+        int stillFailingCount = 0;
+        for (Map.Entry<String, io.jenkins.plugins.horizon.model.TestCaseModel> e : curFailedMap.entrySet()) {
+            if (baseFailedMap.containsKey(e.getKey())) {
+                stillFailingCount++;
+            } else if (newlyFailing.size() < 50) {
+                io.jenkins.plugins.horizon.model.TestCaseModel tc = e.getValue();
+                JSONObject obj = new JSONObject();
+                obj.put("className", tc.getClassName() != null ? tc.getClassName() : "");
+                obj.put("name", tc.getName() != null ? tc.getName() : "");
+                obj.put("duration", tc.getDurationSeconds());
+                obj.put("errorDetails", tc.getErrorDetails() != null ? tc.getErrorDetails() : "");
+                newlyFailing.add(obj);
+            }
+        }
+
+        JSONArray fixed = new JSONArray();
+        for (Map.Entry<String, io.jenkins.plugins.horizon.model.TestCaseModel> e : baseFailedMap.entrySet()) {
+            if (!curFailedMap.containsKey(e.getKey()) && fixed.size() < 50) {
+                io.jenkins.plugins.horizon.model.TestCaseModel tc = e.getValue();
+                JSONObject obj = new JSONObject();
+                obj.put("className", tc.getClassName() != null ? tc.getClassName() : "");
+                obj.put("name", tc.getName() != null ? tc.getName() : "");
+                fixed.add(obj);
+            }
+        }
+
+        JSONObject testDiff = new JSONObject();
+        testDiff.put("currentTotal", curTotal);
+        testDiff.put("baseTotal", baseTotal);
+        testDiff.put("currentFailed", curFailed);
+        testDiff.put("baseFailed", baseFailed);
+        testDiff.put("stillFailingCount", stillFailingCount);
+        testDiff.put("newlyFailing", newlyFailing);
+        testDiff.put("fixed", fixed);
+        return testDiff;
+    }
+
+    private static JSONArray computeParameterDiffJson(
+            List<io.jenkins.plugins.horizon.model.BuildParameterModel> curParams,
+            List<io.jenkins.plugins.horizon.model.BuildParameterModel> baseParams) {
+        Map<String, io.jenkins.plugins.horizon.model.BuildParameterModel> curMap = new LinkedHashMap<>();
+        Map<String, io.jenkins.plugins.horizon.model.BuildParameterModel> baseMap = new LinkedHashMap<>();
+        if (curParams != null) {
+            for (io.jenkins.plugins.horizon.model.BuildParameterModel p : curParams) {
+                if (p != null && p.getName() != null) curMap.put(p.getName(), p);
+            }
+        }
+        if (baseParams != null) {
+            for (io.jenkins.plugins.horizon.model.BuildParameterModel p : baseParams) {
+                if (p != null && p.getName() != null) baseMap.put(p.getName(), p);
+            }
+        }
+
+        JSONArray out = new JSONArray();
+        for (Map.Entry<String, io.jenkins.plugins.horizon.model.BuildParameterModel> e : curMap.entrySet()) {
+            String name = e.getKey();
+            io.jenkins.plugins.horizon.model.BuildParameterModel cp = e.getValue();
+            io.jenkins.plugins.horizon.model.BuildParameterModel bp = baseMap.get(name);
+            String curVal = cp.isSensitive() ? "********" : (cp.getValue() != null ? cp.getValue() : "");
+            if (bp == null) {
+                JSONObject pd = new JSONObject();
+                pd.put("name", name);
+                pd.put("baseValue", "");
+                pd.put("currentValue", curVal);
+                pd.put("sensitive", cp.isSensitive());
+                pd.put("changeType", "ADDED");
+                out.add(pd);
+            } else {
+                String baseVal = bp.isSensitive() ? "********" : (bp.getValue() != null ? bp.getValue() : "");
+                if (!curVal.equals(baseVal)) {
+                    JSONObject pd = new JSONObject();
+                    pd.put("name", name);
+                    pd.put("baseValue", baseVal);
+                    pd.put("currentValue", curVal);
+                    pd.put("sensitive", cp.isSensitive() || bp.isSensitive());
+                    pd.put("changeType", "CHANGED");
+                    out.add(pd);
+                }
+            }
+        }
+        for (Map.Entry<String, io.jenkins.plugins.horizon.model.BuildParameterModel> e : baseMap.entrySet()) {
+            if (!curMap.containsKey(e.getKey())) {
+                io.jenkins.plugins.horizon.model.BuildParameterModel bp = e.getValue();
+                JSONObject pd = new JSONObject();
+                pd.put("name", e.getKey());
+                pd.put("baseValue", bp.isSensitive() ? "********" : (bp.getValue() != null ? bp.getValue() : ""));
+                pd.put("currentValue", "");
+                pd.put("sensitive", bp.isSensitive());
+                pd.put("changeType", "REMOVED");
+                out.add(pd);
+            }
+        }
+        return out;
+    }
+
+    private static JSONArray collectCommitsBetween(WorkflowRun curRun, WorkflowRun baseRun) {
+        JSONArray commits = new JSONArray();
+        if (curRun == null || baseRun == null) {
+            return commits;
+        }
+        int baseNum = baseRun.getNumber();
+        int curNum = curRun.getNumber();
+        WorkflowRun cursor = curNum >= baseNum ? curRun : baseRun;
+        int stopNum = Math.min(curNum, baseNum);
+        int buildsScanned = 0;
+
+        while (cursor != null && cursor.getNumber() > stopNum && buildsScanned++ < 20 && commits.size() < 50) {
+            try {
+                for (hudson.scm.ChangeLogSet<? extends hudson.scm.ChangeLogSet.Entry> cs : cursor.getChangeSets()) {
+                    for (hudson.scm.ChangeLogSet.Entry entry : cs) {
+                        if (commits.size() >= 50) {
+                            break;
+                        }
+                        JSONObject c = new JSONObject();
+                        c.put("buildNumber", cursor.getNumber());
+                        c.put("sha", entry.getCommitId() != null ? entry.getCommitId() : "");
+                        c.put("author", entry.getAuthor() != null ? EncodingUtils.fixMojibake(entry.getAuthor().getDisplayName()) : "");
+                        c.put("message", entry.getMsg() != null ? EncodingUtils.fixMojibake(entry.getMsg()) : "");
+                        commits.add(c);
+                    }
+                }
+            } catch (Throwable ignored) {
+            }
+            cursor = cursor.getPreviousBuild();
+        }
+        return commits;
+    }
+
+    /**
      * REST API: Stops/aborts an in-progress pipeline build.
      */
     @RequirePOST
@@ -1606,6 +2103,51 @@ public class HorizonRunAction implements RunAction2 {
             }
         }
         return new HorizonUserProperty();
+    }
+
+    private HorizonUserProperty getSavedUserPropertyOrNull() {
+        hudson.model.User current = hudson.model.User.current();
+        return current != null ? current.getProperty(HorizonUserProperty.class) : null;
+    }
+
+    public boolean isShowRunSummaryCard() {
+        return HorizonGlobalConfiguration.get().isShowRunSummaryCard();
+    }
+
+    public String getEffectiveThemeChoice() {
+        HorizonUserProperty prop = getSavedUserPropertyOrNull();
+        if (prop != null && !"auto".equals(prop.getThemeChoice())) {
+            return prop.getThemeChoice();
+        }
+        return HorizonGlobalConfiguration.get().getDefaultTheme();
+    }
+
+    public String getEffectiveDefaultLayout() {
+        HorizonUserProperty prop = getSavedUserPropertyOrNull();
+        if (prop != null) {
+            return prop.getDefaultLayout();
+        }
+        return HorizonGlobalConfiguration.get().getDefaultLayout();
+    }
+
+    public String getEffectiveDefaultDensity() {
+        HorizonUserProperty prop = getSavedUserPropertyOrNull();
+        if (prop != null) {
+            return prop.getDefaultDensity();
+        }
+        return HorizonGlobalConfiguration.get().getDefaultDensity();
+    }
+
+    public boolean isEffectiveDefaultHideSkipped() {
+        HorizonUserProperty prop = getSavedUserPropertyOrNull();
+        if (prop != null && prop.isDefaultHideSkipped()) {
+            return true;
+        }
+        return HorizonGlobalConfiguration.get().isDefaultHideSkipped();
+    }
+
+    public boolean isEffectiveDefaultHideSynthetic() {
+        return HorizonGlobalConfiguration.get().isDefaultHideSynthetic();
     }
 
     public String getUserPreferencesJson() {

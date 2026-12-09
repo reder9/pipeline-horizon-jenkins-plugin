@@ -1,6 +1,7 @@
 <?jelly escape-by-default='true'?>
 <j:jelly xmlns:j="jelly:core" xmlns:st="jelly:stapler" xmlns:d="jelly:define" xmlns:l="/lib/layout" xmlns:t="/lib/hudson" xmlns:f="/lib/form">
     <j:set var="action" value="${from != null ? from : it}" />
+    <j:if test="${action.showJobFloatingBox}">
     <j:set var="lastBuild" value="${action.lastBuild}" />
     <j:set var="details" value="${action.cachedLastRunPreview}" />
     <j:set var="headerSummary" value="${details != null ? details : (lastBuild != null ? action.fastLastRunSummary : null)}" />
@@ -175,5 +176,6 @@
     </script>
     <j:if test="${isPreviewPending}">
         <script defer="defer" src="${resURL}/plugin/pipeline-horizon/js/horizon-float.js"></script>
+    </j:if>
     </j:if>
 </j:jelly>
