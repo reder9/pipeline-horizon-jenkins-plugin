@@ -85,6 +85,8 @@ public class HorizonJobAction implements Action {
      * REST API: Returns lightweight preview metadata and stages for the latest build
      * to hydrate {@code floatingBox.jelly} asynchronously on cold cache or active runs.
      */
+    @org.kohsuke.stapler.verb.GET
+    @SuppressWarnings("lgtm[jenkins/csrf]")
     public void doApiLastRunPreview(StaplerRequest2 req, StaplerResponse2 rsp) throws IOException {
         rsp.setContentType("application/json;charset=UTF-8");
         rsp.setHeader("Cache-Control", "no-cache, no-store, must-revalidate");
@@ -108,6 +110,8 @@ public class HorizonJobAction implements Action {
     /**
      * REST API: Returns high-level job summary, branches, and recent runs.
      */
+    @org.kohsuke.stapler.verb.GET
+    @SuppressWarnings("lgtm[jenkins/csrf]")
     public void doApiRuns(StaplerRequest2 req, StaplerResponse2 rsp) throws IOException {
         rsp.setContentType("application/json;charset=UTF-8");
         rsp.setHeader("Cache-Control", "no-cache, no-store, must-revalidate");

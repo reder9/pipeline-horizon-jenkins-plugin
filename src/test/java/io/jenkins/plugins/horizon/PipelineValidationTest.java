@@ -15,7 +15,7 @@ class PipelineValidationTest {
         String script = "node {\n    echo 'line 1'\n    def a = (\n}";
         boolean threw = false;
         try {
-            new groovy.lang.GroovyShell().parse(script);
+            HorizonRunAction.validateGroovySyntaxOnly(script);
         } catch (Throwable t) {
             threw = true;
             JSONObject result = new JSONObject();
@@ -30,7 +30,17 @@ class PipelineValidationTest {
             assertEquals("}", result.getString("errorLineText"));
             assertNotNull(result.getString("message"));
         }
-        assertTrue(threw, "GroovyShell should have thrown compilation error");
+        assertTrue(threw, "Parser-only syntax validation should have thrown compilation error");
+    }
+
+    @Test
+    void testGroovySyntaxValidationDoesNotExecuteAstTransformations() throws Exception {
+        String maliciousScript =
+                "@groovy.transform.ASTTest(value = { throw new AssertionError('AST_EXECUTED') })\n"
+                        + "def x = 1\n"
+                        + "node { echo 'ok' }\n";
+        // Must parse syntactically without running AST transformations or class generation
+        HorizonRunAction.validateGroovySyntaxOnly(maliciousScript);
     }
 
     @Test

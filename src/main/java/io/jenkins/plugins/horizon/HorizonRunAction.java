@@ -320,6 +320,8 @@ public class HorizonRunAction implements RunAction2 {
      * REST API: Returns lightweight preview metadata and stages for the classic
      * build summary widget ({@code summary.jelly}).
      */
+    @org.kohsuke.stapler.verb.GET
+    @SuppressWarnings("lgtm[jenkins/csrf]")
     public void doApiRunPreview(StaplerRequest2 req, StaplerResponse2 rsp) throws IOException {
         rsp.setContentType("application/json;charset=UTF-8");
         rsp.setHeader("Cache-Control", "no-cache, no-store, must-revalidate");
@@ -342,6 +344,8 @@ public class HorizonRunAction implements RunAction2 {
      * The default remains the legacy full response; {@code view=canvas} omits
      * large, nonessential data for a faster first render.
      */
+    @org.kohsuke.stapler.verb.GET
+    @SuppressWarnings("lgtm[jenkins/csrf]")
     public void doApiGraph(StaplerRequest2 req, StaplerResponse2 rsp,
                            @QueryParameter(fixEmpty = true) String view) throws IOException {
         rsp.setContentType("application/json;charset=UTF-8");
@@ -367,6 +371,8 @@ public class HorizonRunAction implements RunAction2 {
      * REST API: Returns one expensive build-detail section after it is requested
      * by the user, rather than making the pipeline canvas wait for it.
      */
+    @org.kohsuke.stapler.verb.GET
+    @SuppressWarnings("lgtm[jenkins/csrf]")
     public void doApiDetails(StaplerRequest2 req, StaplerResponse2 rsp,
                              @QueryParameter(fixEmpty = true) String section) throws IOException {
         rsp.setContentType("application/json;charset=UTF-8");
@@ -537,6 +543,8 @@ public class HorizonRunAction implements RunAction2 {
      * Supports incremental byte-offset polling via startOffset parameter, tail-safe inline truncation (last 512 KB),
      * and full streams for downloads.
      */
+    @org.kohsuke.stapler.verb.GET
+    @SuppressWarnings("lgtm[jenkins/csrf]")
     public void doApiLog(StaplerRequest2 req, StaplerResponse2 rsp,
                          @QueryParameter(fixEmpty = true) String nodeId,
                          @QueryParameter(fixEmpty = true) String download,
@@ -744,6 +752,8 @@ public class HorizonRunAction implements RunAction2 {
      * Strips ANSI escape sequences and Jenkins console notes before matching, enforces byte and
      * match caps for controller safety, and returns line-accurate matches for direct deep-jumping.
      */
+    @org.kohsuke.stapler.verb.GET
+    @SuppressWarnings("lgtm[jenkins/csrf]")
     public void doApiSearchLogs(StaplerRequest2 req, StaplerResponse2 rsp,
                                 @QueryParameter(fixEmpty = true) String q,
                                 @QueryParameter(fixEmpty = true) String regex,
@@ -1251,6 +1261,8 @@ public class HorizonRunAction implements RunAction2 {
      * REST API: Compares this build against a baseline build (default: lastSuccessful, or previous, or explicit build number).
      * Returns stage duration/status regressions, newly failing/fixed tests, parameter changes, agent diffs, and commits in between.
      */
+    @org.kohsuke.stapler.verb.GET
+    @SuppressWarnings("lgtm[jenkins/csrf]")
     public void doApiCompare(StaplerRequest2 req, StaplerResponse2 rsp,
                              @QueryParameter(fixEmpty = true) String baseBuild) throws IOException {
         rsp.setContentType("application/json;charset=UTF-8");
@@ -1347,15 +1359,15 @@ public class HorizonRunAction implements RunAction2 {
     }
 
     private static final class FlatCompareStage {
-        final String key;
+        final String stagePath;
         final String id;
         final String name;
         final String parentName;
         final String status;
         final long durationMillis;
 
-        FlatCompareStage(String key, String id, String name, String parentName, String status, long durationMillis) {
-            this.key = key;
+        FlatCompareStage(String stagePath, String id, String name, String parentName, String status, long durationMillis) {
+            this.stagePath = stagePath;
             this.id = id;
             this.name = name;
             this.parentName = parentName;
@@ -1408,15 +1420,15 @@ public class HorizonRunAction implements RunAction2 {
         flattenStagesForCompare(curDetails != null ? curDetails.getStages() : null, "", curStages);
         flattenStagesForCompare(baseDetails != null ? baseDetails.getStages() : null, "", baseStages);
 
-        Map<String, FlatCompareStage> baseByKey = new LinkedHashMap<>();
+        Map<String, FlatCompareStage> baseByPath = new LinkedHashMap<>();
         for (FlatCompareStage bs : baseStages) {
-            baseByKey.put(bs.key, bs);
+            baseByPath.put(bs.stagePath, bs);
         }
-        Set<String> matchedBaseKeys = new HashSet<>();
+        Set<String> matchedBasePaths = new HashSet<>();
         List<JSONObject> stageDiffList = new ArrayList<>();
 
         for (FlatCompareStage cs : curStages) {
-            FlatCompareStage bs = baseByKey.get(cs.key);
+            FlatCompareStage bs = baseByPath.get(cs.stagePath);
             JSONObject sd = new JSONObject();
             sd.put("stageId", cs.id);
             sd.put("stageName", cs.name);
@@ -1431,7 +1443,7 @@ public class HorizonRunAction implements RunAction2 {
                 sd.put("changeType", "ADDED");
                 sd.put("sortRank", 3);
             } else {
-                matchedBaseKeys.add(cs.key);
+                matchedBasePaths.add(cs.stagePath);
                 sd.put("baseStatus", bs.status);
                 sd.put("baseDurationMillis", bs.durationMillis);
                 long delta = cs.durationMillis - bs.durationMillis;
@@ -1464,7 +1476,7 @@ public class HorizonRunAction implements RunAction2 {
         }
 
         for (FlatCompareStage bs : baseStages) {
-            if (matchedBaseKeys.contains(bs.key)) {
+            if (matchedBasePaths.contains(bs.stagePath)) {
                 continue;
             }
             JSONObject sd = new JSONObject();
@@ -2152,8 +2164,7 @@ public class HorizonRunAction implements RunAction2 {
             }
         } else {
             try {
-                groovy.lang.GroovyShell shell = new groovy.lang.GroovyShell();
-                shell.parse(script);
+                validateGroovySyntaxOnly(script);
                 result.put("status", "ok");
                 result.put("valid", true);
                 result.put("type", "scripted");
@@ -2166,6 +2177,19 @@ public class HorizonRunAction implements RunAction2 {
             }
         }
         result.write(rsp.getWriter());
+    }
+
+    /**
+     * Parses Groovy syntax strictly at {@code Phases.PARSING} via {@link org.codehaus.groovy.control.SourceUnit},
+     * never running AST transformations ({@code @ASTTest}, {@code @Grab}) or class generation.
+     */
+    static void validateGroovySyntaxOnly(String script) throws org.codehaus.groovy.control.CompilationFailedException {
+        org.codehaus.groovy.control.SourceUnit unit =
+                org.codehaus.groovy.control.SourceUnit.create("WorkflowScript", script);
+        unit.parse();
+        if (unit.getErrorCollector().hasErrors()) {
+            throw new org.codehaus.groovy.control.MultipleCompilationErrorsException(unit.getErrorCollector());
+        }
     }
 
     private static final java.util.regex.Pattern LINE_COL_PATTERN = java.util.regex.Pattern.compile(

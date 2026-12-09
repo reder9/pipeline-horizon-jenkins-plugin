@@ -231,6 +231,8 @@ public class HorizonMultiBranchAction implements Action {
         return model;
     }
 
+    @org.kohsuke.stapler.verb.GET
+    @SuppressWarnings("lgtm[jenkins/csrf]")
     public void doApiBranches(StaplerRequest2 req, StaplerResponse2 rsp) throws IOException {
         project.checkPermission(Item.READ);
         rsp.setContentType("application/json;charset=UTF-8");
