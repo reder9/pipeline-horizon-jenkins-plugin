@@ -146,36 +146,6 @@
         </j:if>
     </div>
 
-    <script type="text/javascript">
-        (function() {
-            function hoistHorizonCard() {
-                var card = document.getElementById('horizon-job-floating-card');
-                if (!card) return;
-                var parent = card.parentElement;
-                if (!parent) return;
-                var isFloated = (parent.style &amp;&amp; parent.style.float === 'right') ||
-                                (window.getComputedStyle &amp;&amp; window.getComputedStyle(parent).float === 'right');
-                if (isFloated) {
-                    var mainPanel = document.getElementById('main-panel');
-                    if (mainPanel) {
-                        var desc = document.getElementById('description');
-                        if (desc &amp;&amp; desc.parentElement === mainPanel) {
-                            desc.insertAdjacentElement('afterend', card);
-                        } else {
-                            parent.parentElement.insertBefore(card, parent);
-                        }
-                    }
-                }
-            }
-            if (document.readyState === 'loading') {
-                document.addEventListener('DOMContentLoaded', hoistHorizonCard);
-            } else {
-                hoistHorizonCard();
-            }
-        })();
-    </script>
-    <j:if test="${isPreviewPending}">
-        <script defer="defer" src="${resURL}/plugin/pipeline-horizon/js/horizon-float.js"></script>
-    </j:if>
+    <script defer="defer" src="${resURL}/plugin/pipeline-horizon/js/horizon-float.js"></script>
     </j:if>
 </j:jelly>

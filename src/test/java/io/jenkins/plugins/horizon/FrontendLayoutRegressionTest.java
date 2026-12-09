@@ -32,6 +32,7 @@ public class FrontendLayoutRegressionTest {
     private final Path phase1TestScriptPath = Path.of("test", "phase1-topologies-scale.test.mjs");
     private final Path phase2TestScriptPath = Path.of("test", "phase2-triage-powertools.test.mjs");
     private final Path phase3TestScriptPath = Path.of("test", "phase3-flagship-differentiators.test.mjs");
+    private final Path perfScaleTestScriptPath = Path.of("test", "performance-scale.test.mjs");
 
     @Test
     public void testJavaScriptLayoutRulesAndConstants() throws Exception {
@@ -94,8 +95,10 @@ public class FrontendLayoutRegressionTest {
 
         assertTrue(jelly.contains("id=\"horizon-job-floating-card\""),
                 "floatingBox.jelly must provide id horizon-job-floating-card for layout hoisting");
-        assertTrue(jelly.contains("function hoistHorizonCard()"),
-                "floatingBox.jelly must include hoistHorizonCard to break out of Jenkins float:right container");
+        assertTrue(jelly.contains("horizon-float.js"),
+                "floatingBox.jelly must load external horizon-float.js for strict CSP hoisting and hydration");
+        assertFalse(jelly.contains("<script>"),
+                "floatingBox.jelly must not contain inline <script> blocks under strict Jenkins CSP");
         assertTrue(jelly.contains("details.artifactCount"),
                 "floatingBox.jelly must check artifactCount to display artifacts badge");
         assertTrue(jelly.contains("status-artifacts"),
@@ -131,6 +134,8 @@ public class FrontendLayoutRegressionTest {
 
         assertTrue(Files.exists(floatJsPath), "horizon-float.js must exist");
         String floatJs = Files.readString(floatJsPath, StandardCharsets.UTF_8);
+        assertTrue(floatJs.contains("function hoistHorizonCard()"),
+                "horizon-float.js must include hoistHorizonCard to break out of Jenkins float:right container");
         assertTrue(floatJs.contains("hydrateCard"), "horizon-float.js must hydrate pending preview cards");
 
         assertTrue(Files.exists(floatCssPath), "horizon-float.css must exist");
@@ -183,6 +188,9 @@ public class FrontendLayoutRegressionTest {
         }
         if (Files.exists(phase3TestScriptPath)) {
             cmd.add(phase3TestScriptPath.toString());
+        }
+        if (Files.exists(perfScaleTestScriptPath)) {
+            cmd.add(perfScaleTestScriptPath.toString());
         }
         ProcessBuilder pb = new ProcessBuilder(cmd);
         pb.redirectErrorStream(true);

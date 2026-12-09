@@ -3,41 +3,6 @@
     <l:layout title="Pipeline Horizon - ${it.job.fullDisplayName}">
         <l:header>
             <link rel="stylesheet" href="${resURL}/plugin/pipeline-horizon/css/horizon-job.css" />
-            <script>
-                (function() {
-                    try {
-                        if (typeof Document !== 'undefined' &amp;&amp; Document.prototype.querySelector &amp;&amp; !Document.prototype.querySelector.__horizon_shimmed) {
-                            var origQS = Document.prototype.querySelector;
-                            var origQSA = Document.prototype.querySelectorAll;
-                            var shimmedQS = function(selector) {
-                                try {
-                                    return origQS.apply(this, arguments);
-                                } catch (err) {
-                                    if (typeof selector === 'string' &amp;&amp; selector.indexOf('.dialog-') === 0 &amp;&amp; selector.indexOf('-hash') !== -1) {
-                                        return null;
-                                    }
-                                    throw err;
-                                }
-                            };
-                            shimmedQS.__horizon_shimmed = true;
-                            Document.prototype.querySelector = shimmedQS;
-
-                            var shimmedQSA = function(selector) {
-                                try {
-                                    return origQSA.apply(this, arguments);
-                                } catch (err) {
-                                    if (typeof selector === 'string' &amp;&amp; selector.indexOf('.dialog-') === 0 &amp;&amp; selector.indexOf('-hash') !== -1) {
-                                        return [];
-                                    }
-                                    throw err;
-                                }
-                            };
-                            shimmedQSA.__horizon_shimmed = true;
-                            Document.prototype.querySelectorAll = shimmedQSA;
-                        }
-                    } catch(e) {}
-                })();
-            </script>
         </l:header>
         <l:side-panel>
             <st:include page="sidepanel.jelly" it="${it.job}" />
@@ -46,78 +11,8 @@
             <j:set var="jobBase" value="${rootURL}/${it.job.url}" />
             <div id="horizon-job-app"
                  class="horizon-container"
+                 data-job-base-url="${jobBase}"
                  data-pref-theme="${it.userProperty != null ? it.userProperty.themeChoice : 'auto'}">
-                <script>
-                    (function() {
-                        try {
-                            if (typeof Document !== 'undefined' &amp;&amp; Document.prototype.querySelector &amp;&amp; !Document.prototype.querySelector.__horizon_shimmed) {
-                                var origQS = Document.prototype.querySelector;
-                                var origQSA = Document.prototype.querySelectorAll;
-                                var shimmedQS = function(selector) {
-                                    try {
-                                        return origQS.apply(this, arguments);
-                                    } catch (err) {
-                                        if (typeof selector === 'string' &amp;&amp; selector.indexOf('.dialog-') === 0 &amp;&amp; selector.indexOf('-hash') !== -1) {
-                                            return null;
-                                        }
-                                        throw err;
-                                    }
-                                };
-                                shimmedQS.__horizon_shimmed = true;
-                                Document.prototype.querySelector = shimmedQS;
-
-                                var shimmedQSA = function(selector) {
-                                    try {
-                                        return origQSA.apply(this, arguments);
-                                    } catch (err) {
-                                        if (typeof selector === 'string' &amp;&amp; selector.indexOf('.dialog-') === 0 &amp;&amp; selector.indexOf('-hash') !== -1) {
-                                            return [];
-                                        }
-                                        throw err;
-                                    }
-                                };
-                                shimmedQSA.__horizon_shimmed = true;
-                                Document.prototype.querySelectorAll = shimmedQSA;
-                            }
-                        } catch(e) {}
-                        try {
-                            var app = document.getElementById('horizon-job-app');
-                            var pref = (app ? app.getAttribute('data-pref-theme') : null) || 'auto';
-                            var isDark = false;
-                            if (pref === 'dark') {
-                                isDark = true;
-                            } else if (pref === 'light') {
-                                isDark = false;
-                            } else {
-                                var html = document.documentElement;
-                                var body = document.body;
-                                var th = (html ? html.getAttribute('data-theme') : '') || (body ? body.getAttribute('data-theme') : '') || '';
-                                var tm = document.getElementById('theme-manager-theme');
-                                if (tm &amp;&amp; tm.textContent) {
-                                    try {
-                                        var parsed = JSON.parse(tm.textContent);
-                                        if (parsed.id === 'dark') isDark = true;
-                                        else if (parsed.id === 'light') isDark = false;
-                                    } catch(e) {}
-                                }
-                                if (th.indexOf('dark') !== -1) {
-                                    isDark = true;
-                                } else if (!th &amp;&amp; window.matchMedia &amp;&amp; window.matchMedia('(prefers-color-scheme: dark)').matches) {
-                                    isDark = true;
-                                }
-                            }
-                            if (app) {
-                                if (isDark) {
-                                    app.classList.add('theme-dark');
-                                    app.classList.remove('theme-light');
-                                } else {
-                                    app.classList.add('theme-light');
-                                    app.classList.remove('theme-dark');
-                                }
-                            }
-                        } catch(e) {}
-                    })();
-                </script>
 
                 <!-- Hero Header -->
                 <header class="horizon-hero" role="banner" aria-label="Pipeline Job Overview">
@@ -126,7 +21,7 @@
                         <p class="hero-desc" id="job-desc">${it.job.description != null ? it.job.description : 'Pipeline Project'}</p>
                     </div>
                     <div class="hero-actions">
-                        <button id="btn-run-pipeline" class="btn-primary" onclick="triggerBuild()" aria-label="Run Pipeline">
+                        <button id="btn-run-pipeline" type="button" class="btn-primary" data-hj-click="triggerBuild" aria-label="Run Pipeline">
                             <svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" fill="currentColor" style="vertical-align:-1px;"><polygon points="5 3 19 12 5 21 5 3"/></svg> Run Pipeline
                         </button>
                         <a href="${jobBase}configure" class="btn-secondary" aria-label="Configure Jenkins Job">
@@ -144,16 +39,16 @@
                 <!-- Filters and Search Bar -->
                 <nav class="filter-bar" role="search" aria-label="Filter and search pipeline runs">
                     <div class="search-box">
-                        <input type="text" id="run-search" class="search-input" placeholder="Search by build number, commit or trigger cause..." aria-label="Search by build number, commit or trigger cause" onkeyup="filterRuns()" />
+                        <input type="text" id="run-search" class="search-input" placeholder="Search by build number, commit or trigger cause..." aria-label="Search by build number, commit or trigger cause" data-hj-keyup="filterRuns" />
                     </div>
                     <div class="status-filters" role="tablist" aria-label="Filter runs by status">
-                        <button type="button" class="filter-pill active" role="tab" aria-selected="true" onclick="setStatusFilter('ALL', this)" onkeydown="handleFilterKeyNav(event, 'ALL', this)">All Runs</button>
-                        <button type="button" id="pill-filter-queued" class="filter-pill" style="display:none;" role="tab" aria-selected="false" onclick="setStatusFilter('QUEUED', this)" onkeydown="handleFilterKeyNav(event, 'QUEUED', this)">Queued (<span id="pill-queued-count">0</span>)</button>
-                        <button type="button" class="filter-pill" role="tab" aria-selected="false" onclick="setStatusFilter('SUCCESS', this)" onkeydown="handleFilterKeyNav(event, 'SUCCESS', this)">Success</button>
-                        <button type="button" class="filter-pill" role="tab" aria-selected="false" onclick="setStatusFilter('UNSTABLE', this)" onkeydown="handleFilterKeyNav(event, 'UNSTABLE', this)">Unstable</button>
-                        <button type="button" class="filter-pill" role="tab" aria-selected="false" onclick="setStatusFilter('FAILED', this)" onkeydown="handleFilterKeyNav(event, 'FAILED', this)">Failed</button>
-                        <button type="button" class="filter-pill" role="tab" aria-selected="false" onclick="setStatusFilter('ABORTED', this)" onkeydown="handleFilterKeyNav(event, 'ABORTED', this)">Aborted</button>
-                        <button type="button" class="filter-pill" role="tab" aria-selected="false" onclick="setStatusFilter('IN_PROGRESS', this)" onkeydown="handleFilterKeyNav(event, 'IN_PROGRESS', this)">Running</button>
+                        <button type="button" class="filter-pill active" role="tab" aria-selected="true" data-hj-click="setStatusFilter" data-hj-arg="ALL" data-hj-key="handleFilterKeyNav">All Runs</button>
+                        <button type="button" id="pill-filter-queued" class="filter-pill" style="display:none;" role="tab" aria-selected="false" data-hj-click="setStatusFilter" data-hj-arg="QUEUED" data-hj-key="handleFilterKeyNav">Queued (<span id="pill-queued-count">0</span>)</button>
+                        <button type="button" class="filter-pill" role="tab" aria-selected="false" data-hj-click="setStatusFilter" data-hj-arg="SUCCESS" data-hj-key="handleFilterKeyNav">Success</button>
+                        <button type="button" class="filter-pill" role="tab" aria-selected="false" data-hj-click="setStatusFilter" data-hj-arg="UNSTABLE" data-hj-key="handleFilterKeyNav">Unstable</button>
+                        <button type="button" class="filter-pill" role="tab" aria-selected="false" data-hj-click="setStatusFilter" data-hj-arg="FAILED" data-hj-key="handleFilterKeyNav">Failed</button>
+                        <button type="button" class="filter-pill" role="tab" aria-selected="false" data-hj-click="setStatusFilter" data-hj-arg="ABORTED" data-hj-key="handleFilterKeyNav">Aborted</button>
+                        <button type="button" class="filter-pill" role="tab" aria-selected="false" data-hj-click="setStatusFilter" data-hj-arg="IN_PROGRESS" data-hj-key="handleFilterKeyNav">Running</button>
                     </div>
                 </nav>
 
@@ -196,7 +91,7 @@
                                 <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="5 3 19 12 5 21 5 3"/></svg>
                                 Build with Parameters
                             </h2>
-                            <button class="horizon-modal-close" onclick="closeBuildModal()" aria-label="Close build parameters dialog" title="Close">
+                            <button type="button" class="horizon-modal-close" data-hj-click="closeBuildModal" aria-label="Close build parameters dialog" title="Close">
                                 <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
                             </button>
                         </div>
@@ -204,8 +99,8 @@
                             <!-- Dynamically generated parameter fields -->
                         </div>
                         <div class="horizon-modal-footer">
-                            <button class="btn-modal-cancel" onclick="closeBuildModal()">Cancel</button>
-                            <button class="btn-modal-submit" id="btn-submit-build" onclick="submitParameterizedBuild()">
+                            <button type="button" class="btn-modal-cancel" data-hj-click="closeBuildModal">Cancel</button>
+                            <button type="button" class="btn-modal-submit" id="btn-submit-build" data-hj-click="submitParameterizedBuild">
                                 <svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><polygon points="5 3 19 12 5 21 5 3"/></svg>
                                 Run Build
                             </button>
@@ -214,12 +109,6 @@
                 </div>
             </div>
 
-            <!-- Horizon Job Configuration & Client Script -->
-            <script>
-                window.HORIZON_JOB_CONFIG = {
-                    jobBaseUrl: "${jobBase}"
-                };
-            </script>
             <script src="${resURL}/plugin/pipeline-horizon/js/horizon-job.js"></script>
         </l:main-panel>
     </l:layout>

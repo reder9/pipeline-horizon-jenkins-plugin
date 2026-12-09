@@ -1,12 +1,100 @@
+                (function initJobBootstrapShimAndTheme() {
+                    try {
+                        if (typeof Document !== 'undefined' && Document.prototype.querySelector && !Document.prototype.querySelector.__horizon_shimmed) {
+                            var origQS = Document.prototype.querySelector;
+                            var origQSA = Document.prototype.querySelectorAll;
+                            var shimmedQS = function(selector) {
+                                try { return origQS.apply(this, arguments); }
+                                catch (err) {
+                                    if (typeof selector === 'string' && selector.indexOf('.dialog-') === 0 && selector.indexOf('-hash') !== -1) return null;
+                                    throw err;
+                                }
+                            };
+                            shimmedQS.__horizon_shimmed = true;
+                            Document.prototype.querySelector = shimmedQS;
+                            var shimmedQSA = function(selector) {
+                                try { return origQSA.apply(this, arguments); }
+                                catch (err) {
+                                    if (typeof selector === 'string' && selector.indexOf('.dialog-') === 0 && selector.indexOf('-hash') !== -1) return [];
+                                    throw err;
+                                }
+                            };
+                            shimmedQSA.__horizon_shimmed = true;
+                            Document.prototype.querySelectorAll = shimmedQSA;
+                        }
+                    } catch (e) {}
+                    try {
+                        var app = document.getElementById('horizon-job-app');
+                        if (app) {
+                            var pref = app.getAttribute('data-pref-theme') || 'auto';
+                            var isDark = false;
+                            if (pref === 'dark') isDark = true;
+                            else if (pref === 'light') isDark = false;
+                            else {
+                                var html = document.documentElement;
+                                var body = document.body;
+                                var th = (html ? html.getAttribute('data-theme') : '') || (body ? body.getAttribute('data-theme') : '') || '';
+                                var tm = document.getElementById('theme-manager-theme');
+                                if (tm && tm.textContent) {
+                                    try {
+                                        var parsed = JSON.parse(tm.textContent);
+                                        if (parsed.id === 'dark') isDark = true;
+                                        else if (parsed.id === 'light') isDark = false;
+                                    } catch (e) {}
+                                }
+                                if (th.indexOf('dark') !== -1) isDark = true;
+                                else if (!th && window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) isDark = true;
+                            }
+                            app.classList.toggle('theme-dark', isDark);
+                            app.classList.toggle('theme-light', !isDark);
+                        }
+                    } catch (e) {}
+                })();
+
                 var jobData = null;
                 var currentFilter = 'ALL';
                 var jobPollTimer = null;
+                var _jobAppEl = document.getElementById('horizon-job-app');
                 var _cfg = window.HORIZON_JOB_CONFIG || {};
-                var jobBaseUrl = _cfg.jobBaseUrl || "";
+                var _inferredJobBase = '';
+                if (window.location && window.location.pathname) {
+                    var _jIdx = window.location.pathname.indexOf('/horizon');
+                    if (_jIdx > 0) _inferredJobBase = window.location.pathname.slice(0, _jIdx + 1);
+                }
+                var jobBaseUrl = _cfg.jobBaseUrl || (_jobAppEl ? _jobAppEl.getAttribute('data-job-base-url') : '') || _inferredJobBase || "";
                 if (!jobBaseUrl.endsWith("/")) {
                     jobBaseUrl += "/";
                 }
                 var horizonBaseUrl = jobBaseUrl + "horizon/";
+
+                (function bindHorizonJobEvents() {
+                    if (document.__horizonJobBound) return;
+                    document.__horizonJobBound = true;
+                    document.addEventListener('click', function(ev) {
+                        var el = ev.target && ev.target.closest ? ev.target.closest('[data-hj-click]') : null;
+                        if (!el) return;
+                        var action = el.getAttribute('data-hj-click');
+                        var arg = el.getAttribute('data-hj-arg');
+                        if (action === 'triggerBuild') triggerBuild();
+                        else if (action === 'setStatusFilter') setStatusFilter(arg || 'ALL', el);
+                        else if (action === 'closeBuildModal') closeBuildModal();
+                        else if (action === 'submitParameterizedBuild') submitParameterizedBuild();
+                        else if (action === 'cancelQueueItem') cancelQueueItem(parseInt(arg, 10));
+                        else if (action === 'quickAbortRun') quickAbortRun(parseInt(arg, 10));
+                        else if (action === 'quickRebuildRun') quickRebuildRun(parseInt(arg, 10));
+                    });
+                    document.addEventListener('keyup', function(ev) {
+                        if (ev.target && ev.target.getAttribute && ev.target.getAttribute('data-hj-keyup') === 'filterRuns') {
+                            filterRuns();
+                        }
+                    });
+                    document.addEventListener('keydown', function(ev) {
+                        var el = ev.target && ev.target.closest ? ev.target.closest('[data-hj-key]') : null;
+                        if (el && el.getAttribute('data-hj-key') === 'handleFilterKeyNav') {
+                            handleFilterKeyNav(ev, el.getAttribute('data-hj-arg') || 'ALL', el);
+                        }
+                    });
+                })();
 
                 function getCrumbHeaders() {
                     var headers = {};
@@ -121,7 +209,7 @@
                             for (var qIdx = 0; qIdx < queueItems.length; qIdx++) {
                                 var q = queueItems[qIdx];
                                 if (q.canCancel !== false) {
-                                    actionsHtml += '<button type="button" class="action-link-btn action-stop-btn btn-cancel-queued" style="margin-left:6px; font-size:0.75rem; padding:0.25rem 0.6rem;" onclick="cancelQueueItem(' + q.id + ')" title="Cancel queued build #' + q.id + '"><svg aria-hidden="true" width="10" height="10" viewBox="0 0 24 24" fill="currentColor" style="vertical-align:-1px;"><rect x="5" y="5" width="14" height="14" rx="2"/></svg> Cancel #' + q.id + '</button>';
+                                    actionsHtml += '<button type="button" class="action-link-btn action-stop-btn btn-cancel-queued" style="margin-left:6px; font-size:0.75rem; padding:0.25rem 0.6rem;" data-hj-click="cancelQueueItem" data-hj-arg="' + q.id + '" title="Cancel queued build #' + q.id + '"><svg aria-hidden="true" width="10" height="10" viewBox="0 0 24 24" fill="currentColor" style="vertical-align:-1px;"><rect x="5" y="5" width="14" height="14" rx="2"/></svg> Cancel #' + q.id + '</button>';
                                 }
                             }
                             bannerActions.innerHTML = actionsHtml;
@@ -253,7 +341,7 @@
                         html += '<td class="run-subtext">Waiting in queue</td>';
                         html += '<td>';
                         if (q.canCancel !== false) {
-                            html += '<button type="button" class="action-link-btn action-stop-btn btn-cancel-queued" onclick="cancelQueueItem(' + q.id + ')" title="Cancel queued build #' + q.id + '" aria-label="Cancel queued build #' + q.id + '"><svg aria-hidden="true" width="11" height="11" viewBox="0 0 24 24" fill="currentColor" style="vertical-align:-1px;"><rect x="5" y="5" width="14" height="14" rx="2"/></svg> Cancel</button>';
+                            html += '<button type="button" class="action-link-btn action-stop-btn btn-cancel-queued" data-hj-click="cancelQueueItem" data-hj-arg="' + q.id + '" title="Cancel queued build #' + q.id + '" aria-label="Cancel queued build #' + q.id + '"><svg aria-hidden="true" width="11" height="11" viewBox="0 0 24 24" fill="currentColor" style="vertical-align:-1px;"><rect x="5" y="5" width="14" height="14" rx="2"/></svg> Cancel</button>';
                         }
                         html += '</td>';
                         html += '</tr>';
@@ -271,7 +359,7 @@
                         if (r.branch) {
                             var bSvg = '<svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" style="vertical-align:-1px; margin-right:2px;"><line x1="6" y1="3" x2="6" y2="15"/><circle cx="18" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="M18 9a9 9 0 0 1-9 9"/></svg>';
                             if (r.branchUrl) {
-                                scmBadges += '<a href="' + escapeHtml(r.branchUrl) + '" target="_blank" rel="noopener noreferrer" style="display:inline-flex; align-items:center; background:rgba(56,189,248,0.12); color:#0284c7; border:1px solid rgba(56,189,248,0.3); border-radius:4px; padding:1px 5px; font-size:0.75rem; text-decoration:none; margin-right:6px; font-weight:600;" title="Open branch in SCM">' + bSvg + escapeHtml(r.branch) + ' ↗</a>';
+                                scmBadges += '<a href="' + escapeHtml(r.branchUrl) + '" target="_blank" rel="noopener noreferrer" style="display:inline-flex; align-items:center; background:rgba(56,189,248,0.12); color:#0284c7; border:1px solid rgba(56,189,248,0.3); border-radius:4px; padding:1px 5px; font-size:0.75rem; text-decoration:none; margin-right:6px; font-weight:600;" title="Open branch in SCM">' + bSvg + escapeHtml(r.branch) + '</a>';
                             } else {
                                 scmBadges += '<span style="display:inline-flex; align-items:center; background:rgba(56,189,248,0.12); color:#0284c7; border:1px solid rgba(56,189,248,0.3); border-radius:4px; padding:1px 5px; font-size:0.75rem; margin-right:6px; font-weight:600;">' + bSvg + escapeHtml(r.branch) + '</span>';
                             }
@@ -279,12 +367,12 @@
                         if (r.commitMessage) {
                             var commitText = escapeHtml(r.commitMessage);
                             if (r.commitUrl) {
-                                commitText = '<a href="' + escapeHtml(r.commitUrl) + '" target="_blank" rel="noopener noreferrer" style="color:inherit; text-decoration:underline;" title="Open commit in SCM">' + commitText + ' ↗</a>';
+                                commitText = '<a href="' + escapeHtml(r.commitUrl) + '" target="_blank" rel="noopener noreferrer" style="color:inherit; text-decoration:underline;" title="Open commit in SCM">' + commitText + '</a>';
                             }
                             causeStr = '<strong>' + commitText + '</strong><br/>' + (scmBadges ? (scmBadges + ' ') : '') + '<span class="run-subtext" style="font-size:0.75rem;">' + escapeHtml(causeStr) + '</span>';
                         } else if (r.commitSha) {
                             var shortSha = escapeHtml(r.commitSha.length > 7 ? r.commitSha.substring(0, 7) : r.commitSha);
-                            var shaHtml = r.commitUrl ? ('<a href="' + escapeHtml(r.commitUrl) + '" target="_blank" rel="noopener noreferrer" style="font-family:monospace; color:#2563eb; text-decoration:underline;" title="Open commit in SCM">' + shortSha + ' ↗</a>') : ('<span style="font-family:monospace;">' + shortSha + '</span>');
+                            var shaHtml = r.commitUrl ? ('<a href="' + escapeHtml(r.commitUrl) + '" target="_blank" rel="noopener noreferrer" style="font-family:monospace; color:#2563eb; text-decoration:underline;" title="Open commit in SCM">' + shortSha + '</a>') : ('<span style="font-family:monospace;">' + shortSha + '</span>');
                             causeStr = '<strong>Commit ' + shaHtml + '</strong><br/>' + (scmBadges ? (scmBadges + ' ') : '') + '<span class="run-subtext" style="font-size:0.75rem;">' + escapeHtml(causeStr) + '</span>';
                         } else if (scmBadges) {
                             causeStr = scmBadges + '<br/><span class="run-subtext">' + escapeHtml(causeStr) + '</span>';
@@ -301,9 +389,9 @@
                         html += '<td>';
                         html += '<a href="' + jobBaseUrl + r.number + '/horizon/" class="action-link-btn" aria-label="Open Horizon graph for build #' + r.number + '">' + (r.pausedForInput ? 'Review Input &rarr;' : 'Open Graph &rarr;') + '</a> ';
                         if (r.building) {
-                            html += '<button class="action-link-btn action-stop-btn" onclick="quickAbortRun(' + r.number + ')" title="Stop running build #' + r.number + '" aria-label="Stop running build #' + r.number + '"><svg aria-hidden="true" width="11" height="11" viewBox="0 0 24 24" fill="currentColor" style="vertical-align:-1px;"><rect x="5" y="5" width="14" height="14" rx="2"/></svg> Stop</button> ';
+                            html += '<button type="button" class="action-link-btn action-stop-btn" data-hj-click="quickAbortRun" data-hj-arg="' + r.number + '" title="Stop running build #' + r.number + '" aria-label="Stop running build #' + r.number + '"><svg aria-hidden="true" width="11" height="11" viewBox="0 0 24 24" fill="currentColor" style="vertical-align:-1px;"><rect x="5" y="5" width="14" height="14" rx="2"/></svg> Stop</button> ';
                         } else {
-                            html += '<button class="action-link-btn" onclick="quickRebuildRun(' + r.number + ')" title="Rebuild #' + r.number + ' with same parameters" aria-label="Rebuild run #' + r.number + '"><svg aria-hidden="true" width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-1px;"><path d="M21.5 2v6h-6M21.34 15.57a10 10 0 1 1-.57-8.38l5.67-5.67"/></svg> Rebuild</button> ';
+                            html += '<button type="button" class="action-link-btn" data-hj-click="quickRebuildRun" data-hj-arg="' + r.number + '" title="Rebuild #' + r.number + ' with same parameters" aria-label="Rebuild run #' + r.number + '"><svg aria-hidden="true" width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-1px;"><path d="M21.5 2v6h-6M21.34 15.57a10 10 0 1 1-.57-8.38l5.67-5.67"/></svg> Rebuild</button> ';
                         }
                         html += '<a href="' + jobBaseUrl + r.number + '/console" class="action-link-btn" target="_blank" aria-label="Open raw console log for build #' + r.number + '">Console</a>';
                         html += '</td>';

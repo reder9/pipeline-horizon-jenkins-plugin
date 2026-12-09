@@ -1,5 +1,69 @@
-                    var activeTab = 'branches';
-                    var activeStatus = 'ALL';
+                (function initMbBootstrapShimAndTheme() {
+                    try {
+                        if (typeof Document !== 'undefined' && Document.prototype.querySelector && !Document.prototype.querySelector.__horizon_shimmed) {
+                            var origQS = Document.prototype.querySelector;
+                            var origQSA = Document.prototype.querySelectorAll;
+                            var shimmedQS = function(selector) {
+                                try { return origQS.apply(this, arguments); }
+                                catch (err) {
+                                    if (typeof selector === 'string' && selector.indexOf('.dialog-') === 0 && selector.indexOf('-hash') !== -1) return null;
+                                    throw err;
+                                }
+                            };
+                            shimmedQS.__horizon_shimmed = true;
+                            Document.prototype.querySelector = shimmedQS;
+                            var shimmedQSA = function(selector) {
+                                try { return origQSA.apply(this, arguments); }
+                                catch (err) {
+                                    if (typeof selector === 'string' && selector.indexOf('.dialog-') === 0 && selector.indexOf('-hash') !== -1) return [];
+                                    throw err;
+                                }
+                            };
+                            shimmedQSA.__horizon_shimmed = true;
+                            Document.prototype.querySelectorAll = shimmedQSA;
+                        }
+                    } catch (e) {}
+                    try {
+                        var app = document.getElementById('horizon-mb-app');
+                        if (app) {
+                            var pref = app.getAttribute('data-pref-theme') || 'auto';
+                            var isDark = false;
+                            if (pref === 'dark') isDark = true;
+                            else if (pref === 'light') isDark = false;
+                            else {
+                                var html = document.documentElement;
+                                var body = document.body;
+                                var th = (html ? html.getAttribute('data-theme') : '') || (body ? body.getAttribute('data-theme') : '') || '';
+                                if (th.indexOf('dark') !== -1) isDark = true;
+                                else if (!th && window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) isDark = true;
+                            }
+                            app.classList.toggle('theme-dark', isDark);
+                            app.classList.toggle('theme-light', !isDark);
+                        }
+                    } catch (e) {}
+                })();
+
+                var activeTab = 'branches';
+                var activeStatus = 'ALL';
+
+                (function bindMbDelegatedEvents() {
+                    if (document.__horizonMbBound) return;
+                    document.__horizonMbBound = true;
+                    document.addEventListener('click', function(ev) {
+                        var el = ev.target && ev.target.closest ? ev.target.closest('[data-hmb-click]') : null;
+                        if (!el) return;
+                        var action = el.getAttribute('data-hmb-click');
+                        var arg = el.getAttribute('data-hmb-arg');
+                        if (action === 'scanRepo') scanRepo();
+                        else if (action === 'switchTab') switchTab(arg || 'branches');
+                        else if (action === 'filterStatus') filterStatus(arg || 'ALL');
+                    });
+                    document.addEventListener('input', function(ev) {
+                        if (ev.target && ev.target.getAttribute && ev.target.getAttribute('data-hmb-input') === 'filterItems') {
+                            filterItems();
+                        }
+                    });
+                })();
 
                     function switchTab(tab) {
                         activeTab = tab;
@@ -56,7 +120,12 @@
                     function scanRepo() {
                         var btn = document.getElementById('btn-scan-repo');
                         if (btn) btn.disabled = true;
-                        fetch((window.HORIZON_MB_CONFIG ? window.HORIZON_MB_CONFIG.projectBaseUrl : '') + 'horizon/apiScan', {
+                        var appEl = document.getElementById('horizon-mb-app');
+                        var baseUrl = (window.HORIZON_MB_CONFIG && window.HORIZON_MB_CONFIG.projectBaseUrl)
+                            || (appEl ? appEl.getAttribute('data-project-base-url') : '')
+                            || '';
+                        if (baseUrl && !baseUrl.endsWith('/')) baseUrl += '/';
+                        fetch(baseUrl + 'horizon/apiScan', {
                             method: 'POST',
                             headers: {
                                 'Jenkins-Crumb': (window.crumb || (document.querySelector('head[data-crumb-value]') ? document.querySelector('head[data-crumb-value]').getAttribute('data-crumb-value') : ''))

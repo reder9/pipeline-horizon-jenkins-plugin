@@ -3,41 +3,6 @@
     <l:layout title="Pipeline Horizon - ${it.project.fullDisplayName}">
         <l:header>
             <link rel="stylesheet" href="${resURL}/plugin/pipeline-horizon/css/horizon-multibranch.css" />
-            <script>
-                (function() {
-                    try {
-                        if (typeof Document !== 'undefined' &amp;&amp; Document.prototype.querySelector &amp;&amp; !Document.prototype.querySelector.__horizon_shimmed) {
-                            var origQS = Document.prototype.querySelector;
-                            var origQSA = Document.prototype.querySelectorAll;
-                            var shimmedQS = function(selector) {
-                                try {
-                                    return origQS.apply(this, arguments);
-                                } catch (err) {
-                                    if (typeof selector === 'string' &amp;&amp; selector.indexOf('.dialog-') === 0 &amp;&amp; selector.indexOf('-hash') !== -1) {
-                                        return null;
-                                    }
-                                    throw err;
-                                }
-                            };
-                            shimmedQS.__horizon_shimmed = true;
-                            Document.prototype.querySelector = shimmedQS;
-
-                            var shimmedQSA = function(selector) {
-                                try {
-                                    return origQSA.apply(this, arguments);
-                                } catch (err) {
-                                    if (typeof selector === 'string' &amp;&amp; selector.indexOf('.dialog-') === 0 &amp;&amp; selector.indexOf('-hash') !== -1) {
-                                        return [];
-                                    }
-                                    throw err;
-                                }
-                            };
-                            shimmedQSA.__horizon_shimmed = true;
-                            Document.prototype.querySelectorAll = shimmedQSA;
-                        }
-                    } catch(e) {}
-                })();
-            </script>
         </l:header>
         <l:side-panel>
             <st:include page="sidepanel.jelly" it="${it.project}" />
@@ -47,39 +12,8 @@
             <j:set var="summary" value="${it.summary}" />
             <div id="horizon-mb-app"
                  class="horizon-container"
+                 data-project-base-url="${projectBase}"
                  data-pref-theme="${it.userProperty != null ? it.userProperty.themeChoice : 'auto'}">
-                <script>
-                    (function() {
-                        try {
-                            var app = document.getElementById('horizon-mb-app');
-                            var pref = (app ? app.getAttribute('data-pref-theme') : null) || 'auto';
-                            var isDark = false;
-                            if (pref === 'dark') {
-                                isDark = true;
-                            } else if (pref === 'light') {
-                                isDark = false;
-                            } else {
-                                var html = document.documentElement;
-                                var body = document.body;
-                                var th = (html ? html.getAttribute('data-theme') : '') || (body ? body.getAttribute('data-theme') : '') || '';
-                                if (th.indexOf('dark') !== -1) {
-                                    isDark = true;
-                                } else if (!th &amp;&amp; window.matchMedia &amp;&amp; window.matchMedia('(prefers-color-scheme: dark)').matches) {
-                                    isDark = true;
-                                }
-                            }
-                            if (app) {
-                                if (isDark) {
-                                    app.classList.add('theme-dark');
-                                    app.classList.remove('theme-light');
-                                } else {
-                                    app.classList.add('theme-light');
-                                    app.classList.remove('theme-dark');
-                                }
-                            }
-                        } catch(e) {}
-                    })();
-                </script>
 
                 <div class="horizon-toast-container" id="toast-container"></div>
 
@@ -90,7 +24,7 @@
                         <p class="hero-desc">Multibranch Pipeline Project &amp;bull; ${summary.totalBranches} Branches &amp;bull; ${summary.totalPullRequests} Pull Requests</p>
                     </div>
                     <div class="hero-actions">
-                        <button class="btn-primary" id="btn-scan-repo" onclick="scanRepo()">
+                        <button type="button" class="btn-primary" id="btn-scan-repo" data-hmb-click="scanRepo">
                             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
                                 <path d="M21.5 2v6h-6M21.34 15.57a10 10 0 1 1-.57-8.38l5.67-5.67"/>
                             </svg>
@@ -101,7 +35,7 @@
 
                 <!-- Navigation Tabs -->
                 <div class="horizon-tabs">
-                    <button class="tab-btn active" id="tab-btn-branches" onclick="switchTab('branches')">
+                    <button type="button" class="tab-btn active" id="tab-btn-branches" data-hmb-click="switchTab" data-hmb-arg="branches">
                         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                             <line x1="6" y1="3" x2="6" y2="15"></line>
                             <circle cx="18" cy="6" r="3"></circle>
@@ -111,7 +45,7 @@
                         <span>Branches</span>
                         <span class="tab-count-badge">${summary.totalBranches}</span>
                     </button>
-                    <button class="tab-btn" id="tab-btn-prs" onclick="switchTab('prs')">
+                    <button type="button" class="tab-btn" id="tab-btn-prs" data-hmb-click="switchTab" data-hmb-arg="prs">
                         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                             <circle cx="18" cy="18" r="3"></circle>
                             <circle cx="6" cy="6" r="3"></circle>
@@ -130,13 +64,13 @@
                             <circle cx="11" cy="11" r="8"></circle>
                             <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
                         </svg>
-                        <input type="text" class="search-input" id="item-search" placeholder="Filter by branch, PR title, commit, or author..." oninput="filterItems()" />
+                        <input type="text" class="search-input" id="item-search" placeholder="Filter by branch, PR title, commit, or author..." data-hmb-input="filterItems" />
                     </div>
                     <div class="status-filters">
-                        <button class="filter-pill active" data-status="ALL" onclick="filterStatus('ALL')">All</button>
-                        <button class="filter-pill" data-status="SUCCESS" onclick="filterStatus('SUCCESS')">Successful</button>
-                        <button class="filter-pill" data-status="FAILED" onclick="filterStatus('FAILED')">Failed</button>
-                        <button class="filter-pill" data-status="IN_PROGRESS" onclick="filterStatus('IN_PROGRESS')">In Progress</button>
+                        <button type="button" class="filter-pill active" data-status="ALL" data-hmb-click="filterStatus" data-hmb-arg="ALL">All</button>
+                        <button type="button" class="filter-pill" data-status="SUCCESS" data-hmb-click="filterStatus" data-hmb-arg="SUCCESS">Successful</button>
+                        <button type="button" class="filter-pill" data-status="FAILED" data-hmb-click="filterStatus" data-hmb-arg="FAILED">Failed</button>
+                        <button type="button" class="filter-pill" data-status="IN_PROGRESS" data-hmb-click="filterStatus" data-hmb-arg="IN_PROGRESS">In Progress</button>
                     </div>
                 </div>
 
@@ -192,7 +126,7 @@
                                             <j:if test="${b.commitMessage != null}">
                                                 <div style="font-weight:600; max-width:280px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">
                                                     <j:if test="${b.commitUrl != null}">
-                                                        <a href="${b.commitUrl}" target="_blank" rel="noopener noreferrer" style="color:inherit; text-decoration:underline;" title="View commit on SCM">${b.commitMessage} ↗</a>
+                                                        <a href="${b.commitUrl}" target="_blank" rel="noopener noreferrer" style="color:inherit; text-decoration:underline;" title="View commit on SCM">${b.commitMessage}</a>
                                                     </j:if>
                                                     <j:if test="${b.commitUrl == null}">
                                                         ${b.commitMessage}
@@ -206,7 +140,7 @@
                                                 <j:if test="${b.commitSha != null}">
                                                     <div style="font-weight:600; font-family:monospace; font-size:0.8rem;">
                                                         <j:if test="${b.commitUrl != null}">
-                                                            <a href="${b.commitUrl}" target="_blank" rel="noopener noreferrer" style="color:#2563eb; text-decoration:underline;" title="View commit on SCM">${b.commitSha.substring(0, 7)} ↗</a>
+                                                            <a href="${b.commitUrl}" target="_blank" rel="noopener noreferrer" style="color:#2563eb; text-decoration:underline;" title="View commit on SCM">${b.commitSha.substring(0, 7)}</a>
                                                         </j:if>
                                                         <j:if test="${b.commitUrl == null}">
                                                             ${b.commitSha.substring(0, 7)}
@@ -306,12 +240,6 @@
                 </div>
             </div>
 
-            <!-- Horizon MultiBranch Configuration & Client Script -->
-            <script>
-                window.HORIZON_MB_CONFIG = {
-                    projectBaseUrl: "${projectBase}"
-                };
-            </script>
             <script src="${resURL}/plugin/pipeline-horizon/js/horizon-multibranch.js"></script>
         </l:main-panel>
     </l:layout>

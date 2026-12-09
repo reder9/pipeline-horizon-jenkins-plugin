@@ -145,8 +145,38 @@ public class HorizonRunAction implements RunAction2 {
 
     private static final class CachedRunAnalysis {
         private RunDetailsModel canvasDetails;
+        private RunDetailsModel compareDetails;
         private RunDetailsModel fullDetails;
         private final Map<String, RunDetailSectionModel> sections = new LinkedHashMap<>();
+    }
+
+    static RunDetailsModel getOrBuildRunCompareDetails(WorkflowRun wfRun) {
+        if (wfRun == null) {
+            return null;
+        }
+        if (wfRun.isBuilding()) {
+            return PipelineGraphAnalyzer.buildCompareDetails(wfRun);
+        }
+        String cacheKey = wfRun.getExternalizableId();
+        synchronized (COMPLETED_RUN_DETAILS_CACHE) {
+            CachedRunAnalysis cached = COMPLETED_RUN_DETAILS_CACHE.get(cacheKey);
+            if (cached != null) {
+                if (cached.fullDetails != null) {
+                    return cached.fullDetails;
+                }
+                if (cached.compareDetails != null) {
+                    return cached.compareDetails;
+                }
+            }
+        }
+        RunDetailsModel built = PipelineGraphAnalyzer.buildCompareDetails(wfRun);
+        if (!wfRun.isBuilding()) {
+            synchronized (COMPLETED_RUN_DETAILS_CACHE) {
+                CachedRunAnalysis cached = COMPLETED_RUN_DETAILS_CACHE.computeIfAbsent(cacheKey, k -> new CachedRunAnalysis());
+                cached.compareDetails = built;
+            }
+        }
+        return built;
     }
 
     public static void invalidateRunDetailsCache(String runExternalizableId) {
@@ -845,14 +875,8 @@ public class HorizonRunAction implements RunAction2 {
 
                         long bytesToRead = Math.min(logLen, Math.min(MAX_SEARCH_STEP_BYTES, MAX_SEARCH_TOTAL_BYTES - totalBytesRead));
                         long startByte = (logLen > bytesToRead) ? (logLen - bytesToRead) : 0L;
-                        String rawLog = readLogSliceUtf8(logText, startByte, bytesToRead);
-                        totalBytesRead += Math.max(0L, bytesToRead);
-                        if (rawLog.isEmpty()) {
-                            continue;
-                        }
-
-                        boolean hitLimit = searchSingleLogText(
-                                rawLog,
+                        LineScanningOutputStream scanner = new LineScanningOutputStream(
+                                bytesToRead,
                                 q,
                                 compiledPattern,
                                 isCaseSensitive,
@@ -861,7 +885,16 @@ public class HorizonRunAction implements RunAction2 {
                                 step,
                                 limit,
                                 matchesArr);
-                        if (hitLimit) {
+                        try {
+                            long written = logText.writeLogTo(startByte, scanner);
+                            if (written >= 0L) {
+                                scanner.finish();
+                            }
+                        } catch (Throwable ignored) {
+                            scanner.finish();
+                        }
+                        totalBytesRead += scanner.getBytesConsumed();
+                        if (scanner.isLimitReached()) {
                             truncated = true;
                             break outer;
                         }
@@ -870,6 +903,8 @@ public class HorizonRunAction implements RunAction2 {
             }
         }
 
+        long elapsedMs = Math.max(0L, System.currentTimeMillis() - searchStartMs);
+        rsp.setHeader("X-Horizon-Analysis-Ms", String.valueOf(elapsedMs));
         JSONObject resp = new JSONObject();
         resp.put("status", "ok");
         resp.put("query", q);
@@ -880,7 +915,7 @@ public class HorizonRunAction implements RunAction2 {
         resp.put("byteCapReached", byteCapReached);
         resp.put("searchedStages", searchedStages);
         resp.put("searchedSteps", searchedSteps);
-        resp.put("durationMillis", Math.max(0L, System.currentTimeMillis() - searchStartMs));
+        resp.put("durationMillis", elapsedMs);
         resp.put("matches", matchesArr);
         rsp.getWriter().write(resp.toString());
     }
@@ -914,41 +949,200 @@ public class HorizonRunAction implements RunAction2 {
         }
     }
 
-    private static String readLogSliceUtf8(
-            hudson.console.AnnotatedLargeText<? extends FlowNode> logText,
-            long startByte,
-            long maxBytes) {
-        try {
-            int initCap = (int) Math.min(65536L, Math.max(256L, maxBytes));
-            ByteArrayOutputStream baos = new ByteArrayOutputStream(initCap);
-            OutputStream capped = new OutputStream() {
-                private long written = 0L;
+    private static final int MAX_STREAM_LINE_BYTES = 16 * 1024;
 
-                @Override
-                public void write(int b) {
-                    if (written < maxBytes) {
-                        baos.write(b);
-                        written++;
-                    }
-                }
+    /**
+     * Streaming, O(1)-memory OutputStream that scans log lines on the fly as
+     * {@code AnnotatedLargeText.writeLogTo} emits UTF-8 bytes, keeping only a single
+     * rolling context line in memory instead of buffering multi-MB step logs.
+     */
+    static final class LineScanningOutputStream extends OutputStream {
+        private final long maxBytes;
+        private final String lowerQuery;
+        private final Pattern compiledPattern;
+        private final boolean caseSensitive;
+        private final StageModel stage;
+        private final String parentStageName;
+        private final StepModel step;
+        private final int maxMatches;
+        private final JSONArray matchesOut;
 
-                @Override
-                public void write(byte[] b, int off, int len) {
-                    if (written >= maxBytes || len <= 0) {
+        private final ByteArrayOutputStream lineBuf = new ByteArrayOutputStream(512);
+        private long bytesConsumed = 0L;
+        private int lineNumber = 0;
+        private String previousLine = "";
+        private int pendingContextAfterMatchIndex = -1;
+        private boolean limitReached = false;
+
+        LineScanningOutputStream(
+                long maxBytes,
+                String query,
+                Pattern compiledPattern,
+                boolean caseSensitive,
+                StageModel stage,
+                String parentStageName,
+                StepModel step,
+                int maxMatches,
+                JSONArray matchesOut) {
+            this.maxBytes = maxBytes;
+            this.lowerQuery = caseSensitive ? query : query.toLowerCase(java.util.Locale.ROOT);
+            this.compiledPattern = compiledPattern;
+            this.caseSensitive = caseSensitive;
+            this.stage = stage;
+            this.parentStageName = parentStageName;
+            this.step = step;
+            this.maxMatches = maxMatches;
+            this.matchesOut = matchesOut;
+            if (matchesOut.size() >= maxMatches) {
+                this.limitReached = true;
+            }
+        }
+
+        long getBytesConsumed() {
+            return bytesConsumed;
+        }
+
+        boolean isLimitReached() {
+            return limitReached;
+        }
+
+        @Override
+        public void write(int b) {
+            if (bytesConsumed >= maxBytes || (limitReached && pendingContextAfterMatchIndex < 0)) {
+                return;
+            }
+            bytesConsumed++;
+            if (b == '\n') {
+                flushCurrentLine();
+            } else if (b != '\r' && lineBuf.size() < MAX_STREAM_LINE_BYTES) {
+                lineBuf.write(b);
+            }
+        }
+
+        @Override
+        public void write(byte[] b, int off, int len) {
+            if (len <= 0 || bytesConsumed >= maxBytes || (limitReached && pendingContextAfterMatchIndex < 0)) {
+                return;
+            }
+            int allow = (int) Math.min(len, maxBytes - bytesConsumed);
+            int end = off + allow;
+            int chunkStart = off;
+            for (int i = off; i < end; i++) {
+                byte ch = b[i];
+                if (ch == '\n') {
+                    appendChunk(b, chunkStart, i - chunkStart);
+                    bytesConsumed += (i - chunkStart) + 1L;
+                    flushCurrentLine();
+                    chunkStart = i + 1;
+                    if (limitReached && pendingContextAfterMatchIndex < 0) {
                         return;
                     }
-                    int allow = (int) Math.min(len, maxBytes - written);
-                    baos.write(b, off, allow);
-                    written += allow;
                 }
-            };
-            long written = logText.writeLogTo(startByte, capped);
-            if (written < 0L) {
-                return "";
             }
-            return new String(baos.toByteArray(), StandardCharsets.UTF_8);
-        } catch (Throwable ignored) {
-            return "";
+            if (chunkStart < end) {
+                int rem = end - chunkStart;
+                appendChunk(b, chunkStart, rem);
+                bytesConsumed += rem;
+            }
+        }
+
+        private void appendChunk(byte[] b, int off, int len) {
+            if (len <= 0 || lineBuf.size() >= MAX_STREAM_LINE_BYTES) {
+                return;
+            }
+            int trimLen = len;
+            if (b[off + trimLen - 1] == '\r') {
+                trimLen--;
+            }
+            if (trimLen <= 0) {
+                return;
+            }
+            int cap = Math.min(trimLen, MAX_STREAM_LINE_BYTES - lineBuf.size());
+            lineBuf.write(b, off, cap);
+        }
+
+        void finish() {
+            if (lineBuf.size() > 0) {
+                flushCurrentLine();
+            }
+            pendingContextAfterMatchIndex = -1;
+        }
+
+        private void flushCurrentLine() {
+            lineNumber++;
+            String rawLine = lineBuf.size() > 0
+                    ? new String(lineBuf.toByteArray(), StandardCharsets.UTF_8)
+                    : "";
+            lineBuf.reset();
+            String cleaned = stripLogAnsiAndNotes(rawLine);
+
+            if (pendingContextAfterMatchIndex >= 0 && pendingContextAfterMatchIndex < matchesOut.size()) {
+                matchesOut.getJSONObject(pendingContextAfterMatchIndex)
+                        .put("contextAfter", EncodingUtils.fixMojibake(truncateContextLine(cleaned)));
+                pendingContextAfterMatchIndex = -1;
+                if (limitReached) {
+                    previousLine = cleaned;
+                    return;
+                }
+            }
+
+            if (!cleaned.isEmpty() && !limitReached) {
+                int matchStart = -1;
+                int matchLen = 0;
+                if (compiledPattern != null) {
+                    Matcher m = compiledPattern.matcher(cleaned);
+                    if (m.find()) {
+                        matchStart = m.start();
+                        matchLen = Math.max(1, m.end() - m.start());
+                    }
+                } else {
+                    String haystack = caseSensitive ? cleaned : cleaned.toLowerCase(java.util.Locale.ROOT);
+                    matchStart = haystack.indexOf(lowerQuery);
+                    if (matchStart >= 0) {
+                        matchLen = lowerQuery.length();
+                    }
+                }
+
+                if (matchStart >= 0) {
+                    String snippet = cleaned;
+                    int adjStart = matchStart;
+                    if (snippet.length() > MAX_SNIPPET_LINE_LEN) {
+                        int winStart = Math.max(0, matchStart - 100);
+                        int winEnd = Math.min(snippet.length(), winStart + MAX_SNIPPET_LINE_LEN);
+                        String prefix = winStart > 0 ? "\u2026" : "";
+                        String suffix = winEnd < snippet.length() ? "\u2026" : "";
+                        snippet = prefix + snippet.substring(winStart, winEnd) + suffix;
+                        adjStart = (matchStart - winStart) + prefix.length();
+                    }
+
+                    JSONObject mObj = new JSONObject();
+                    mObj.put("stageId", stage != null ? stage.getId() : "");
+                    mObj.put("stageName", stage != null && stage.getName() != null ? stage.getName() : "");
+                    mObj.put("stageStatus", stage != null && stage.getStatus() != null ? stage.getStatus() : "SUCCESS");
+                    if (parentStageName != null && !parentStageName.isEmpty()) {
+                        mObj.put("parentStageName", parentStageName);
+                    }
+                    mObj.put("stepId", step != null ? step.getId() : "");
+                    String stepLabel = step != null && step.getDisplayName() != null && !step.getDisplayName().isEmpty()
+                            ? step.getDisplayName()
+                            : (step != null && step.getName() != null ? step.getName() : "Step");
+                    mObj.put("stepName", stepLabel);
+                    mObj.put("stepStatus", step != null && step.getStatus() != null ? step.getStatus() : "SUCCESS");
+                    mObj.put("lineNumber", lineNumber);
+                    mObj.put("lineText", EncodingUtils.fixMojibake(snippet));
+                    mObj.put("matchStart", adjStart);
+                    mObj.put("matchLength", Math.min(matchLen, Math.max(0, snippet.length() - adjStart)));
+                    mObj.put("contextBefore", EncodingUtils.fixMojibake(truncateContextLine(previousLine)));
+                    mObj.put("contextAfter", "");
+                    pendingContextAfterMatchIndex = matchesOut.size();
+                    matchesOut.add(mObj);
+
+                    if (matchesOut.size() >= maxMatches) {
+                        limitReached = true;
+                    }
+                }
+            }
+            previousLine = cleaned;
         }
     }
 
@@ -1109,10 +1303,12 @@ public class HorizonRunAction implements RunAction2 {
             return;
         }
 
-        RunDetailsModel curDetails = getOrBuildRunDetails(curRun, true);
-        RunDetailsModel baseDetails = getOrBuildRunDetails(resolvedBase, true);
+        long compareStartNanos = System.nanoTime();
+        RunDetailsModel curDetails = getOrBuildRunCompareDetails(curRun);
+        RunDetailsModel baseDetails = getOrBuildRunCompareDetails(resolvedBase);
 
         JSONObject payload = buildRunComparisonJson(curRun, resolvedBase, curDetails, baseDetails, availableBases);
+        setAnalysisTimingHeader(rsp, compareStartNanos);
         rsp.getWriter().write(payload.toString());
     }
 

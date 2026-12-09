@@ -125,6 +125,7 @@ public class PipelineGraphAnalyzer {
      */
     public enum AnalysisScope {
         FULL(true, true, true, true),
+        COMPARE(true, false, false, false),
         CANVAS(false, false, false, false);
 
         private final boolean includeTestCases;
@@ -165,6 +166,15 @@ public class PipelineGraphAnalyzer {
      */
     public static RunDetailsModel buildCanvasDetails(WorkflowRun run) {
         return buildRunDetails(run, AnalysisScope.CANVAS);
+    }
+
+    /**
+     * Builds the lightweight subset required for run-to-run build comparisons
+     * (stages, test cases, parameters, and agents) without loading replay scripts,
+     * artifact directory trees, or scanning historical runs for trends.
+     */
+    public static RunDetailsModel buildCompareDetails(WorkflowRun run) {
+        return buildRunDetails(run, AnalysisScope.COMPARE);
     }
 
     /**

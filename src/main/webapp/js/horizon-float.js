@@ -320,7 +320,28 @@
             });
     }
 
+    function hoistHorizonCard() {
+        var card = document.getElementById('horizon-job-floating-card');
+        if (!card) return;
+        var parent = card.parentElement;
+        if (!parent) return;
+        var isFloated = (parent.style && parent.style.float === 'right') ||
+                        (window.getComputedStyle && window.getComputedStyle(parent).float === 'right');
+        if (isFloated) {
+            var mainPanel = document.getElementById('main-panel');
+            if (mainPanel) {
+                var desc = document.getElementById('description');
+                if (desc && desc.parentElement === mainPanel) {
+                    desc.insertAdjacentElement('afterend', card);
+                } else if (parent.parentElement) {
+                    parent.parentElement.insertBefore(card, parent);
+                }
+            }
+        }
+    }
+
     function initPendingHorizonCards() {
+        hoistHorizonCard();
         var cards = document.querySelectorAll('[data-horizon-preview-state="pending"]');
         for (var i = 0; i < cards.length; i++) {
             hydrateCard(cards[i]);
