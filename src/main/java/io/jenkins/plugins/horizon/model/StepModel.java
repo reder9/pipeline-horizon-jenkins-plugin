@@ -18,6 +18,11 @@ public class StepModel {
     private int childStepsCount;
     private String subStageId;
     private String subStageName;
+    private int retryAttempt;
+    private int retryTotal;
+    private boolean timedOut;
+    private String timeoutLimit;
+    private DownstreamBuildModel downstreamBuild;
 
     public StepModel() {
     }
@@ -176,5 +181,45 @@ public class StepModel {
 
     public void setSubStageName(String subStageName) {
         this.subStageName = subStageName;
+    }
+
+    public int getRetryAttempt() {
+        return retryAttempt;
+    }
+
+    public void setRetryAttempt(int retryAttempt) {
+        this.retryAttempt = retryAttempt;
+    }
+
+    public int getRetryTotal() {
+        return retryTotal;
+    }
+
+    public void setRetryTotal(int retryTotal) {
+        this.retryTotal = retryTotal;
+    }
+
+    public boolean isTimedOut() {
+        return timedOut;
+    }
+
+    public void setTimedOut(boolean timedOut) {
+        this.timedOut = timedOut;
+    }
+
+    public String getTimeoutLimit() {
+        return timeoutLimit;
+    }
+
+    public void setTimeoutLimit(String timeoutLimit) {
+        this.timeoutLimit = timeoutLimit;
+    }
+
+    public DownstreamBuildModel getDownstreamBuild() {
+        return downstreamBuild;
+    }
+
+    public void setDownstreamBuild(DownstreamBuildModel downstreamBuild) {
+        this.downstreamBuild = downstreamBuild;
     }
 }

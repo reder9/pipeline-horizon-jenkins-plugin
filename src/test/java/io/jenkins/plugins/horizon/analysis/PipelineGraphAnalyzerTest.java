@@ -306,5 +306,63 @@ class PipelineGraphAnalyzerTest {
         assertTrue(prodTrend.isSpike(), "Prod Smoke Test doubling from 30s to 60s must be flagged as a spike");
         assertEquals("+100%", prodTrend.getFormattedVariance());
     }
+
+    @Test
+    void testDetectSyntheticStageTypeForPreAndPostStages() {
+        org.jenkinsci.plugins.workflow.actions.TagsAction preTags = new org.jenkinsci.plugins.workflow.actions.TagsAction();
+        preTags.addTag("STAGE_CONTEXT", "PRE");
+        assertEquals("PRE", PipelineGraphAnalyzer.detectSyntheticStageType(preTags, "Checkout"));
+
+        org.jenkinsci.plugins.workflow.actions.TagsAction postTags = new org.jenkinsci.plugins.workflow.actions.TagsAction();
+        postTags.addTag("STAGE_CONTEXT", "POST");
+        assertEquals("POST", PipelineGraphAnalyzer.detectSyntheticStageType(postTags, "Cleanup"));
+
+        assertEquals("PRE", PipelineGraphAnalyzer.detectSyntheticStageType(null, "Declarative: Checkout SCM"));
+        assertEquals("PRE", PipelineGraphAnalyzer.detectSyntheticStageType(null, "Declarative: Tool Install"));
+        assertEquals("POST", PipelineGraphAnalyzer.detectSyntheticStageType(null, "Declarative: Post Actions"));
+        assertEquals(null, PipelineGraphAnalyzer.detectSyntheticStageType(null, "Build & Test"));
+    }
+
+    @Test
+    void testFormatTimeoutLimitAndTimeoutThrowableDetection() {
+        assertEquals("30s", PipelineGraphAnalyzer.formatTimeoutLimit(30, "SECONDS"));
+        assertEquals("5m", PipelineGraphAnalyzer.formatTimeoutLimit(5, "MINUTES"));
+        assertEquals("2h", PipelineGraphAnalyzer.formatTimeoutLimit(2, "HOURS"));
+        assertEquals("500ms", PipelineGraphAnalyzer.formatTimeoutLimit(500, "MILLISECONDS"));
+        assertEquals("10m", PipelineGraphAnalyzer.formatTimeoutLimit(10, null));
+
+        class ExceededTimeoutTestCause extends jenkins.model.CauseOfInterruption {
+            private static final long serialVersionUID = 1L;
+            @Override
+            public String getShortDescription() {
+                return "Timeout has been exceeded";
+            }
+        }
+        org.jenkinsci.plugins.workflow.steps.FlowInterruptedException fie =
+                new org.jenkinsci.plugins.workflow.steps.FlowInterruptedException(
+                        hudson.model.Result.ABORTED, new ExceededTimeoutTestCause());
+        assertTrue(PipelineGraphAnalyzer.isTimeoutThrowable(fie),
+                "FlowInterruptedException with ExceededTimeout cause must be recognized as timeout");
+        assertTrue(PipelineGraphAnalyzer.isTimeoutThrowable(new RuntimeException("Step timed out waiting for response")));
+        assertFalse(PipelineGraphAnalyzer.isTimeoutThrowable(new RuntimeException("Assertion failed: expected 200")));
+    }
+
+    public static final class FakeDownstreamEntry {
+        public String getFlowNodeId() { return "42"; }
+        public String getJobFullName() { return "platform/deploy-prod"; }
+        public int getBuildNumber() { return 17; }
+        public Object getBuild() { return null; }
+    }
+
+    @Test
+    void testExtractDownstreamBuildEntryViaReflection() {
+        io.jenkins.plugins.horizon.model.DownstreamBuildModel model =
+                PipelineGraphAnalyzer.extractDownstreamBuildEntry(new FakeDownstreamEntry(), "fallback");
+        assertTrue(model != null);
+        assertEquals("42", model.getFlowNodeId());
+        assertEquals("platform/deploy-prod", model.getJobFullName());
+        assertEquals(17, model.getBuildNumber());
+        assertEquals("platform/deploy-prod #17", model.getDisplayName());
+    }
 }
 

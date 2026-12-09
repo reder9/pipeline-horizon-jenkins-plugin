@@ -36,6 +36,11 @@ public class StageModel {
     private boolean isMatrix;
     private String matrixCell;
     private String matrixShortAxes;
+    private String syntheticType;
+    private int retryCount;
+    private boolean timedOut;
+    private String timeoutLimit;
+    private List<DownstreamBuildModel> downstreamBuilds = new ArrayList<>();
 
     public long getAgentAllocationMillis() {
         return agentAllocationMillis;
@@ -312,5 +317,55 @@ public class StageModel {
 
     public void setSubStages(List<SubStageModel> subStages) {
         this.subStages = subStages != null ? subStages : new ArrayList<>();
+    }
+
+    public String getSyntheticType() {
+        return syntheticType;
+    }
+
+    public void setSyntheticType(String syntheticType) {
+        this.syntheticType = syntheticType;
+    }
+
+    public boolean isSynthetic() {
+        return syntheticType != null && !syntheticType.isEmpty();
+    }
+
+    public int getRetryCount() {
+        return retryCount;
+    }
+
+    public void setRetryCount(int retryCount) {
+        this.retryCount = retryCount;
+    }
+
+    public boolean isTimedOut() {
+        return timedOut;
+    }
+
+    public void setTimedOut(boolean timedOut) {
+        this.timedOut = timedOut;
+    }
+
+    public String getTimeoutLimit() {
+        return timeoutLimit;
+    }
+
+    public void setTimeoutLimit(String timeoutLimit) {
+        this.timeoutLimit = timeoutLimit;
+    }
+
+    public List<DownstreamBuildModel> getDownstreamBuilds() {
+        return downstreamBuilds;
+    }
+
+    public void setDownstreamBuilds(List<DownstreamBuildModel> downstreamBuilds) {
+        this.downstreamBuilds = downstreamBuilds != null ? downstreamBuilds : new ArrayList<>();
+    }
+
+    public void addDownstreamBuild(DownstreamBuildModel build) {
+        if (build != null) {
+            this.downstreamBuilds.add(build);
+        }
     }
 }

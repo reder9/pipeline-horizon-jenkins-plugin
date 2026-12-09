@@ -613,5 +613,81 @@ class HorizonPipelineIntegrationTest {
         assertTrue(serviceB.getSteps().stream().anyMatch(st -> "Verify B".equals(st.getSubStageName())),
                 "Steps in Verify B must carry subStageName metadata");
     }
+
+    @Test
+    void testRetryTimeoutAndGlobalLogSearchApiEndToEnd(JenkinsRule jenkins) throws Exception {
+        WorkflowJob job = jenkins.createProject(WorkflowJob.class, "phase2-triage-powertools-job");
+        job.setDefinition(new CpsFlowDefinition(
+                "node {\n" +
+                "    stage('Flaky Retry Stage') {\n" +
+                "        def attempt = 0\n" +
+                "        retry(3) {\n" +
+                "            attempt++\n" +
+                "            echo \"RETRY_MARKER attempt=${attempt} \\u001B[31mERROR_TOKEN\\u001B[0m\"\n" +
+                "            if (attempt < 2) {\n" +
+                "                error('transient failure on attempt 1')\n" +
+                "            }\n" +
+                "        }\n" +
+                "    }\n" +
+                "    stage('Timeout Guard Stage') {\n" +
+                "        try {\n" +
+                "            timeout(time: 1, unit: 'SECONDS') {\n" +
+                "                echo 'TIMEOUT_STAGE_MARKER starting wait'\n" +
+                "                sleep time: 5, unit: 'SECONDS'\n" +
+                "            }\n" +
+                "        } catch (err) {\n" +
+                "            echo 'CAUGHT_TIMEOUT_MARKER recovered'\n" +
+                "        }\n" +
+                "    }\n" +
+                "}", true));
+
+        WorkflowRun build = jenkins.buildAndAssertStatus(Result.SUCCESS, job);
+        assertNotNull(build);
+
+        RunDetailsModel details = PipelineGraphAnalyzer.buildRunDetails(build);
+        assertNotNull(details);
+        List<StageModel> stages = details.getStages();
+        assertEquals(2, stages.size());
+
+        StageModel retryStage = stages.get(0);
+        assertEquals("Flaky Retry Stage", retryStage.getName());
+        assertEquals(1, retryStage.getRetryCount(), "A retry(3) succeeding on attempt 2 must record retryCount=1");
+        assertTrue(retryStage.getSteps().stream().anyMatch(st -> st.getRetryAttempt() == 2 && st.getRetryTotal() == 3),
+                "Steps on attempt 2 must report retryAttempt=2 and retryTotal=3");
+
+        StageModel timeoutStage = stages.get(1);
+        assertEquals("Timeout Guard Stage", timeoutStage.getName());
+        assertTrue(timeoutStage.isTimedOut(), "Stage whose timeout block fired must report timedOut=true");
+        assertEquals("1s", timeoutStage.getTimeoutLimit());
+        assertTrue(timeoutStage.getSteps().stream().anyMatch(st -> st.isTimedOut() && "1s".equals(st.getTimeoutLimit())),
+                "Timed-out step must report timedOut=true and timeoutLimit=1s");
+
+        // Verify global log search endpoint across all stages, ANSI-stripped, regex, and stage-scoped
+        JenkinsRule.WebClient wc = jenkins.createWebClient();
+        wc.getOptions().setThrowExceptionOnFailingStatusCode(false);
+
+        String allResp = wc.goTo("job/phase2-triage-powertools-job/1/horizon/apiSearchLogs?q=ERROR_TOKEN", "application/json")
+                .getWebResponse().getContentAsString();
+        assertTrue(allResp.contains("\"status\":\"ok\""), "Global search should succeed: " + allResp);
+        assertTrue(allResp.contains("\"stageName\":\"Flaky Retry Stage\""), "Should identify matching stage");
+        assertTrue(allResp.contains("ERROR_TOKEN"), "ANSI escape sequences should be stripped so ERROR_TOKEN matches cleanly");
+
+        String regexResp = wc.goTo("job/phase2-triage-powertools-job/1/horizon/apiSearchLogs?q=attempt%3D%5B12%5D&regex=true", "application/json")
+                .getWebResponse().getContentAsString();
+        assertTrue(regexResp.contains("\"totalMatches\":2"), "Regex should match both retry attempts: " + regexResp);
+
+        String scopedResp = wc.goTo("job/phase2-triage-powertools-job/1/horizon/apiSearchLogs?q=MARKER&stageId=" + timeoutStage.getId(), "application/json")
+                .getWebResponse().getContentAsString();
+        assertTrue(scopedResp.contains("TIMEOUT_STAGE_MARKER"), "Stage-scoped search should find markers in timeoutStage");
+        assertFalse(scopedResp.contains("RETRY_MARKER"), "Stage-scoped search must exclude other stages");
+
+        int invalidRegexStatus = wc.goTo("job/phase2-triage-powertools-job/1/horizon/apiSearchLogs?q=%5Binvalid&regex=true", "application/json")
+                .getWebResponse().getStatusCode();
+        assertEquals(400, invalidRegexStatus, "Invalid regular expression must return HTTP 400");
+
+        int emptyQueryStatus = wc.goTo("job/phase2-triage-powertools-job/1/horizon/apiSearchLogs?q=", "application/json")
+                .getWebResponse().getStatusCode();
+        assertEquals(400, emptyQueryStatus, "Empty query must return HTTP 400");
+    }
 }
 

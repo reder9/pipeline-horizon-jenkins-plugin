@@ -1,3 +1,70 @@
+                (function initHorizonBootstrapShimAndTheme() {
+                    try {
+                        if (typeof Document !== 'undefined' && Document.prototype.querySelector && !Document.prototype.querySelector.__horizon_shimmed) {
+                            var origQS = Document.prototype.querySelector;
+                            var origQSA = Document.prototype.querySelectorAll;
+                            var shimmedQS = function(selector) {
+                                try {
+                                    return origQS.apply(this, arguments);
+                                } catch (err) {
+                                    if (typeof selector === 'string' && selector.indexOf('.dialog-') === 0 && selector.indexOf('-hash') !== -1) {
+                                        return null;
+                                    }
+                                    throw err;
+                                }
+                            };
+                            shimmedQS.__horizon_shimmed = true;
+                            Document.prototype.querySelector = shimmedQS;
+
+                            var shimmedQSA = function(selector) {
+                                try {
+                                    return origQSA.apply(this, arguments);
+                                } catch (err) {
+                                    if (typeof selector === 'string' && selector.indexOf('.dialog-') === 0 && selector.indexOf('-hash') !== -1) {
+                                        return [];
+                                    }
+                                    throw err;
+                                }
+                            };
+                            shimmedQSA.__horizon_shimmed = true;
+                            Document.prototype.querySelectorAll = shimmedQSA;
+                        }
+                    } catch (e) {}
+                    try {
+                        if (typeof document !== 'undefined') {
+                            var app = document.getElementById('horizon-run-app');
+                            if (app) {
+                                var pref = app.getAttribute('data-pref-theme') || 'auto';
+                                var isDark = false;
+                                if (pref === 'dark') {
+                                    isDark = true;
+                                } else if (pref === 'light') {
+                                    isDark = false;
+                                } else {
+                                    var html = document.documentElement;
+                                    var body = document.body;
+                                    var th = (html ? html.getAttribute('data-theme') : '') || (body ? body.getAttribute('data-theme') : '') || '';
+                                    var tm = document.getElementById('theme-manager-theme');
+                                    if (tm && tm.textContent) {
+                                        try {
+                                            var parsed = JSON.parse(tm.textContent);
+                                            if (parsed.id === 'dark') isDark = true;
+                                            else if (parsed.id === 'light') isDark = false;
+                                        } catch (e) {}
+                                    }
+                                    if (th.indexOf('dark') !== -1) {
+                                        isDark = true;
+                                    } else if (!th && typeof window !== 'undefined' && window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) {
+                                        isDark = true;
+                                    }
+                                }
+                                app.classList.toggle('theme-dark', isDark);
+                                app.classList.toggle('theme-light', !isDark);
+                            }
+                        }
+                    } catch (e) {}
+                })();
+
                 var _hAppEl = (typeof document !== 'undefined') ? document.getElementById('horizon-run-app') : null;
                 var _hDs = (_hAppEl && _hAppEl.dataset) ? _hAppEl.dataset : {};
                 var _hCfg = window.HORIZON_CONFIG || {};
@@ -35,6 +102,184 @@
                 var HIGH_FANOUT_MAX_PINNED = 6;
                 var parallelStackViewState = {};
                 var parallelStackChildrenCache = {};
+                var hideSynthetic = (typeof localStorage !== 'undefined') && localStorage.getItem('horizon_hide_synthetic') === 'true';
+                var glsState = {
+                    caseSensitive: false,
+                    regex: false,
+                    scope: 'all',
+                    lastQuery: '',
+                    requestSeq: 0
+                };
+
+                function isStageAttentionStatus(status) {
+                    var st = (status || '').toUpperCase();
+                    return st === 'FAILED' || st === 'FAILURE' || st === 'UNSTABLE' ||
+                        st === 'ABORTED' || st === 'IN_PROGRESS' || st === 'PAUSED_INPUT';
+                }
+
+                function shouldHideStageByFilters(stage, hideSkippedFlag, hideSyntheticFlag) {
+                    if (!stage) return false;
+                    var st = (stage.status || '').toUpperCase();
+                    if (hideSkippedFlag && st.indexOf('SKIPPED') !== -1) {
+                        return true;
+                    }
+                    if (hideSyntheticFlag && stage.syntheticType && !isStageAttentionStatus(st) && !stage.pausedForInput) {
+                        return true;
+                    }
+                    return false;
+                }
+
+                function hasSyntheticStages(stages) {
+                    if (!stages || !stages.length) return false;
+                    for (var i = 0; i < stages.length; i++) {
+                        if (stages[i] && stages[i].syntheticType) return true;
+                        if (stages[i] && stages[i].children && stages[i].children.length > 0 && hasSyntheticStages(stages[i].children)) {
+                            return true;
+                        }
+                    }
+                    return false;
+                }
+
+                function buildStageTriageBadgesHtml(stage) {
+                    if (!stage) return '';
+                    var html = '';
+                    if (stage.syntheticType) {
+                        var synType = String(stage.syntheticType).toUpperCase();
+                        var synCls = synType === 'POST' ? 'synthetic-post' : 'synthetic-pre';
+                        var synTip = synType === 'POST'
+                            ? 'Synthetic Declarative Post Actions stage'
+                            : 'Synthetic Declarative Setup stage (Checkout / Tool / Agent)';
+                        html += '<span class="stage-badge-synthetic ' + synCls + '" title="' + synTip + '">' + escapeHtml(synType) + '</span>';
+                    }
+                    if (stage.retryCount && stage.retryCount > 0) {
+                        var attempts = stage.retryCount + 1;
+                        html += '<span class="stage-badge-retry" title="Stage executed ' + attempts + ' attempts (' + stage.retryCount + ' ' + (stage.retryCount === 1 ? 'retry' : 'retries') + ')">' +
+                            '<svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>' +
+                            '<span>Retried ' + stage.retryCount + 'x</span></span>';
+                    }
+                    if (stage.timedOut) {
+                        var toTip = stage.timeoutLimit ? ('Timed out after ' + stage.timeoutLimit) : 'Stage execution timed out';
+                        html += '<span class="stage-badge-timeout" title="' + escapeHtml(toTip) + '">' +
+                            '<svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>' +
+                            '<span>Timed Out' + (stage.timeoutLimit ? (' (' + escapeHtml(stage.timeoutLimit) + ')') : '') + '</span></span>';
+                    }
+                    if (stage.downstreamBuilds && stage.downstreamBuilds.length > 0) {
+                        var dbCount = stage.downstreamBuilds.length;
+                        var worstCls = 'db-success';
+                        var dbNames = [];
+                        for (var i = 0; i < dbCount; i++) {
+                            var db = stage.downstreamBuilds[i];
+                            if (!db) continue;
+                            var dSt = (db.status || 'UNKNOWN').toUpperCase();
+                            if (dSt === 'FAILED' || dSt === 'FAILURE') worstCls = 'db-failed';
+                            else if (dSt === 'UNSTABLE' && worstCls !== 'db-failed') worstCls = 'db-unstable';
+                            else if (dSt === 'IN_PROGRESS' && worstCls === 'db-success') worstCls = 'db-running';
+                            dbNames.push((db.displayName || db.jobFullName || 'Downstream') + ' (' + dSt + ')');
+                        }
+                        html += '<span class="stage-badge-downstream ' + worstCls + '" title="' + escapeHtml('Triggered downstream: ' + dbNames.join(', ')) + '">' +
+                            '<svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>' +
+                            '<span>' + dbCount + ' downstream</span></span>';
+                    }
+                    return html;
+                }
+
+                function buildStepTriageBadgesHtml(step) {
+                    if (!step) return '';
+                    var html = '';
+                    if (step.retryTotal && step.retryTotal > 1 && step.retryAttempt && step.retryAttempt > 0) {
+                        var isRetried = step.retryAttempt > 1;
+                        html += '<span class="step-triage-badge step-badge-retry' + (isRetried ? ' is-retried' : '') + '" title="Retry attempt ' + step.retryAttempt + ' of ' + step.retryTotal + '">' +
+                            '<svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>' +
+                            '<span>Attempt ' + step.retryAttempt + '/' + step.retryTotal + '</span></span>';
+                    }
+                    if (step.timedOut) {
+                        html += '<span class="step-triage-badge step-badge-timeout-hit" title="' + escapeHtml(step.timeoutLimit ? ('Exceeded timeout limit of ' + step.timeoutLimit) : 'Step timed out') + '">' +
+                            '<svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>' +
+                            '<span>Timed Out' + (step.timeoutLimit ? (' (' + escapeHtml(step.timeoutLimit) + ')') : '') + '</span></span>';
+                    } else if (step.timeoutLimit && step.name === 'timeout') {
+                        html += '<span class="step-triage-badge step-badge-timeout-limit" title="Timeout guard: ' + escapeHtml(step.timeoutLimit) + '">' +
+                            '<svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>' +
+                            '<span>Limit ' + escapeHtml(step.timeoutLimit) + '</span></span>';
+                    }
+                    return html;
+                }
+
+                function buildDownstreamBuildCardHtml(db, rootUrl) {
+                    if (!db) return '';
+                    var base = rootUrl || '/';
+                    if (!base.endsWith('/')) base += '/';
+                    var st = (db.status || 'UNKNOWN').toUpperCase();
+                    var dotCls = 'dot-success';
+                    if (st === 'FAILED' || st === 'FAILURE') dotCls = 'dot-failed';
+                    else if (st === 'UNSTABLE') dotCls = 'dot-unstable';
+                    else if (st === 'IN_PROGRESS') dotCls = 'dot-in-progress';
+                    else if (st === 'ABORTED' || st === 'NOT_EXECUTED' || st === 'UNKNOWN') dotCls = 'dot-skipped';
+
+                    var label = db.displayName || (db.jobFullName ? (db.jobFullName + (db.buildNumber > 0 ? (' #' + db.buildNumber) : '')) : 'Downstream Build');
+                    var classicHref = db.url ? (db.url.indexOf('http') === 0 || db.url.charAt(0) === '/' ? db.url : (base + db.url)) : null;
+                    var horizonHref = db.horizonUrl ? (db.horizonUrl.indexOf('http') === 0 || db.horizonUrl.charAt(0) === '/' ? db.horizonUrl : (base + db.horizonUrl)) : null;
+                    var durStr = db.durationMillis > 0 ? formatDuration(db.durationMillis) : '';
+
+                    var html = '<div class="step-downstream-card status-' + escapeHtml(st) + '" data-phase1-stop="1">';
+                    html += '<div class="step-downstream-left">';
+                    html += '<span class="step-downstream-icon" aria-hidden="true"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="6" cy="6" r="3"/><circle cx="18" cy="18" r="3"/><path d="M6 9v3a6 6 0 0 0 6 6h3"/></svg></span>';
+                    html += '<span class="stage-picker-dot ' + dotCls + '" aria-hidden="true"></span>';
+                    html += '<span class="step-downstream-label">Downstream</span>';
+                    html += '<strong class="step-downstream-name" title="' + escapeHtml(label) + '">' + escapeHtml(middleEllipsis(label, 52)) + '</strong>';
+                    html += '<span class="step-downstream-status status-' + escapeHtml(st) + '">' + escapeHtml(st) + '</span>';
+                    if (durStr) {
+                        html += '<span class="step-downstream-dur">' + escapeHtml(durStr) + '</span>';
+                    }
+                    html += '</div>';
+                    html += '<div class="step-downstream-links">';
+                    if (horizonHref) {
+                        html += '<a class="step-downstream-btn primary" href="' + escapeHtml(horizonHref) + '" target="_blank" rel="noopener noreferrer" title="Open downstream build in Pipeline Horizon">' +
+                            '<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>' +
+                            '<span>Open in Horizon</span></a>';
+                    }
+                    if (classicHref) {
+                        html += '<a class="step-downstream-btn" href="' + escapeHtml(classicHref) + '" target="_blank" rel="noopener noreferrer" title="Open downstream build in Classic Jenkins">' +
+                            '<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>' +
+                            '<span>Classic</span></a>';
+                    }
+                    html += '</div>';
+                    html += '</div>';
+                    return html;
+                }
+
+                function highlightLogSearchSnippet(lineText, matchStart, matchLength) {
+                    var text = lineText || '';
+                    if (typeof matchStart !== 'number' || matchStart < 0 || typeof matchLength !== 'number' || matchLength <= 0 || matchStart >= text.length) {
+                        return escapeHtml(text);
+                    }
+                    var end = Math.min(text.length, matchStart + matchLength);
+                    return escapeHtml(text.slice(0, matchStart)) +
+                        '<mark class="gls-mark">' + escapeHtml(text.slice(matchStart, end)) + '</mark>' +
+                        escapeHtml(text.slice(end));
+                }
+
+                function groupLogSearchMatchesByStage(matches) {
+                    var list = Array.isArray(matches) ? matches : [];
+                    var groups = [];
+                    var byKey = {};
+                    for (var i = 0; i < list.length; i++) {
+                        var m = list[i];
+                        if (!m) continue;
+                        var key = m.stageId || (m.stageName || 'stage');
+                        if (!byKey[key]) {
+                            byKey[key] = {
+                                stageId: m.stageId || '',
+                                stageName: m.stageName || 'Stage',
+                                stageStatus: m.stageStatus || 'SUCCESS',
+                                parentStageName: m.parentStageName || '',
+                                items: []
+                            };
+                            groups.push(byKey[key]);
+                        }
+                        byKey[key].items.push(m);
+                    }
+                    return groups;
+                }
 
                 function middleEllipsis(text, maxLen) {
                     if (text === null || text === undefined) return '';
@@ -584,7 +829,7 @@
                 }
 
                 function isAnyHorizonModalOpen() {
-                    var ids = ['artifact-preview-modal', 'artifacts-modal', 'agent-modal', 'replay-modal', 'tests-modal', 'shortcuts-modal', 'parameters-modal'];
+                    var ids = ['global-log-search-modal', 'artifact-preview-modal', 'artifacts-modal', 'agent-modal', 'replay-modal', 'tests-modal', 'shortcuts-modal', 'parameters-modal'];
                     for (var i = 0; i < ids.length; i++) {
                         var el = document.getElementById(ids[i]);
                         if (el && el.classList.contains('active')) {
@@ -817,6 +1062,16 @@
                 function toggleHideSkipped(checked) {
                     hideSkipped = checked;
                     localStorage.setItem('horizon_hide_skipped', checked ? 'true' : 'false');
+                    if (graphData) {
+                        renderGraph(graphData);
+                    }
+                }
+
+                function toggleHideSynthetic(checked) {
+                    hideSynthetic = !!checked;
+                    try {
+                        localStorage.setItem('horizon_hide_synthetic', hideSynthetic ? 'true' : 'false');
+                    } catch (e) {}
                     if (graphData) {
                         renderGraph(graphData);
                     }
@@ -1932,19 +2187,19 @@
                             var htmlParts = visibleAgents.map(function(ag) {
                                 var esc = ag.replace(/'/g, "\\'");
                                 var displayAg = escapeHtml(ag);
-                                return '<span class="agent-chip" title="Agent: ' + displayAg + ' \u2014 Click for agent details" onclick="event.stopPropagation(); openAgentModal(null, \'' + esc + '\')" onkeydown="if(event.key===\'Enter\'||event.key===\' \'){event.preventDefault();event.stopPropagation();openAgentModal(null, \'' + esc + '\');}" role="button" tabindex="0">' + ICON_SERVER + '<span class="agent-chip-name">' + displayAg + '</span></span>';
+                                return '<span class="agent-chip" title="Agent: ' + displayAg + ' \u2014 Click for agent details" data-h-click="openAgentModalByName" data-h-arg="' + escapeHtml(ag) + '" data-h-stop="1" data-h-enter-click="1" role="button" tabindex="0">' + ICON_SERVER + '<span class="agent-chip-name">' + displayAg + '</span></span>';
                             });
 
                             if (overflowCount > 0) {
                                 var overflowList = rawAgents.slice(MAX_VISIBLE_AGENTS);
                                 var overflowNames = overflowList.map(function(a) { return escapeHtml(a); }).join(', ');
                                 var moreTitle = '+' + overflowCount + ' more agent' + (overflowCount === 1 ? '' : 's') + ' (' + overflowNames + ') \u2014 Click to view all in modal';
-                                htmlParts.push('<span class="agent-chip-more" title="' + moreTitle + '" onclick="event.stopPropagation(); openAgentModal(null, \'ALL\')" onkeydown="if(event.key===\'Enter\'||event.key===\' \'){event.preventDefault();event.stopPropagation();openAgentModal(null, \'ALL\');}" role="button" tabindex="0">+' + overflowCount + ' more</span>');
+                                htmlParts.push('<span class="agent-chip-more" title="' + moreTitle + '" data-h-click="openAgentModalAll" data-h-stop="1" data-h-enter-click="1" role="button" tabindex="0">+' + overflowCount + ' more</span>');
                             }
 
                             agentsContainer.innerHTML = htmlParts.join(' ');
                         } else {
-                            agentsContainer.innerHTML = '<span class="agent-chip" title="Agent: Built-In Node \u2014 Click for agent details" onclick="event.stopPropagation(); openAgentModal(null, \'Built-In Node\')" onkeydown="if(event.key===\'Enter\'||event.key===\' \'){event.preventDefault();event.stopPropagation();openAgentModal(null, \'Built-In Node\');}" role="button" tabindex="0">' + ICON_SERVER + '<span class="agent-chip-name">Built-In Node</span></span>';
+                            agentsContainer.innerHTML = '<span class="agent-chip" title="Agent: Built-In Node \u2014 Click for agent details" data-h-click="openAgentModalByName" data-h-arg="Built-In Node" data-h-stop="1" data-h-enter-click="1" role="button" tabindex="0">' + ICON_SERVER + '<span class="agent-chip-name">Built-In Node</span></span>';
                         }
                     }
 
@@ -1959,7 +2214,7 @@
                             var pCount = paramsList.length;
                             var pNames = paramsList.map(function(p){ return p.name; }).slice(0, 3).join(', ') + (paramsList.length > 3 ? '...' : '');
                             var pTitle = pCount + ' parameter' + (pCount === 1 ? '' : 's') + ' (' + pNames + ') \u2014 Click to inspect in modal';
-                            paramsMetaEl.innerHTML = '<span class="param-chip" title="' + escapeHtml(pTitle) + '" onclick="event.stopPropagation(); openParametersModal()" onkeydown="if(event.key===\'Enter\'||event.key===\' \'){event.preventDefault();event.stopPropagation();openParametersModal();}" role="button" tabindex="0">' +
+                            paramsMetaEl.innerHTML = '<span class="param-chip" title="' + escapeHtml(pTitle) + '" data-h-click="openParametersModal" data-h-stop="1" data-h-enter-click="1" role="button" tabindex="0">' +
                                 ICON_SLIDERS +
                                 '<span class="param-chip-name">' + pCount + (pCount === 1 ? ' Parameter' : ' Parameters') + '</span>' +
                             '</span>';
@@ -2283,7 +2538,7 @@
                     html += '</div>';
 
                     // Teleport jump button
-                    html += '<button type="button" class="root-cause-jump-btn" onclick="jumpToFailure(\'' + escapeHtml(f.stageId) + '\', ' + (f.stepId ? ('\'' + escapeHtml(f.stepId) + '\'') : 'null') + ')" title="Jump directly to this stage and its failing log output">';
+                    html += '<button type="button" class="root-cause-jump-btn" data-h-click="jumpToFailure" data-h-arg="' + escapeHtml(f.stageId) + '" data-h-arg2="' + (f.stepId ? escapeHtml(f.stepId) : '') + '" title="Jump directly to this stage and its failing log output">';
                     html += '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><line x1="5" y1="12" x2="19" y2="12"/><polyline points="12 5 19 12 12 19"/></svg>';
                     html += '<span>Jump to Failure Log</span>';
                     html += '</button>';
@@ -2302,7 +2557,7 @@
                                 ? '<svg aria-hidden="true" width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0;"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg> '
                                 : '<svg aria-hidden="true" width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0;"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg> ';
 
-                            html += '<button type="button" role="tab" aria-selected="' + (i === activeFailureIndex ? 'true' : 'false') + '" class="multi-fail-chip' + activeClass + '" onclick="selectFailureIndex(' + i + ')" title="View failure ' + (i + 1) + ' in ' + escapeHtml(item.stageName) + '">';
+                            html += '<button type="button" role="tab" aria-selected="' + (i === activeFailureIndex ? 'true' : 'false') + '" class="multi-fail-chip' + activeClass + '" data-h-click="selectFailureIndex" data-h-arg="' + i + '" title="View failure ' + (i + 1) + ' in ' + escapeHtml(item.stageName) + '">';
                             html += chipIcon + escapeHtml(chipLabel);
                             html += '</button>';
                         }
@@ -2468,14 +2723,14 @@
 
                     var html = '';
                     var allActive = (currentArtifactFilterStage === null) ? ' active' : '';
-                    html += '<button class="stage-filter-pill' + allActive + '" onclick="filterArtifactsByStage(null)" aria-label="View all artifacts">';
+                    html += '<button class="stage-filter-pill' + allActive + '" data-h-click="filterArtifactsByStageAll" aria-label="View all artifacts">';
                     html += '<span>All Run Artifacts</span><span class="pill-count">' + allArtifacts.length + '</span></button>';
 
                     for (var j = 0; j < archiverStages.length; j++) {
                         var st = archiverStages[j];
                         var isActive = (currentArtifactFilterStage === st.id) ? ' active' : '';
                         var escapedId = (st.id || '').replace(/'/g, "\\'");
-                        html += '<button class="stage-filter-pill' + isActive + '" onclick="filterArtifactsByStage(\'' + escapedId + '\')" title="Filter artifacts from ' + st.name + '">';
+                        html += '<button class="stage-filter-pill' + isActive + '" data-h-click="filterArtifactsByStage" data-h-arg="' + escapeHtml(st.id || '') + '" title="Filter artifacts from ' + st.name + '">';
                         html += '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="vertical-align:-1px;"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/><polyline points="3.27 6.96 12 12.01 20.73 6.96"/><line x1="12" y1="22.08" x2="12" y2="12"/></svg> ';
                         html += '<span>' + st.name + '</span><span class="pill-count">' + st.artifactCount + '</span></button>';
                     }
@@ -2647,7 +2902,7 @@
                                 var padLeft = (level * 18 + 12) + 'px';
 
                                 html += '<div class="' + folderClass + '" id="folder-node-' + safeFolderId + '" data-path="' + child.fullPath + '">';
-                                html += '<div class="tree-node-row" onclick="toggleFolder(\'' + escapedPath + '\')" style="padding-left:' + padLeft + ';">';
+                                html += '<div class="tree-node-row" data-h-click="toggleFolder" data-h-arg="' + escapeHtml(folderKey) + '" style="padding-left:' + padLeft + ';">';
                                 html += '<div class="tree-node-main">';
                                 html += '<span class="' + chevronClass + '" id="chevron-' + safeFolderId + '">';
                                 html += '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"/></svg>';
@@ -2670,7 +2925,7 @@
                                 var escapedName = (art.name || '').replace(/'/g, "\\'");
                                 var previewBtn = '';
                                 if (isPreviewable(art.name)) {
-                                    previewBtn = '<button class="artifact-btn" onclick="openArtifactPreview(\'' + escapedRel + '\', \'' + escapedName + '\')" title="Preview file" aria-label="Preview ' + art.name + '">' +
+                                    previewBtn = '<button class="artifact-btn" data-h-click="openArtifactPreview" data-h-arg="' + escapeHtml(art.relativePath || '') + '" data-h-arg2="' + escapeHtml(art.name || '') + '" title="Preview file" aria-label="Preview ' + art.name + '">' +
                                         '<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg> Preview</button>';
                                 }
                                 var downloadUrl = runBaseUrl + 'artifact/' + (art.href || art.relativePath);
@@ -2678,7 +2933,7 @@
 
                                 html += '<div class="tree-node tree-file" data-path="' + child.fullPath + '">';
                                 html += '<div class="tree-node-row" style="padding-left:' + filePadLeft + ';">';
-                                html += '<div class="tree-node-main" onclick="openArtifactPreview(\'' + escapedRel + '\', \'' + escapedName + '\')">';
+                                html += '<div class="tree-node-main" data-h-click="openArtifactPreview" data-h-arg="' + escapeHtml(art.relativePath || '') + '" data-h-arg2="' + escapeHtml(art.name || '') + '">';
                                 html += '<span class="tree-node-icon">' + getFileIcon(art.name) + '</span>';
                                 html += '<span class="tree-node-name" title="' + child.fullPath + '">' + child.name + '</span>';
                                 html += '<span class="artifact-size" style="margin-left:6px;">' + (art.formattedSize || '0 B') + '</span>';
@@ -2769,7 +3024,7 @@
                         var escapedName = (art.name || '').replace(/'/g, "\\'");
 
                         if (isPreviewable(art.name)) {
-                            previewBtn = '<button class="artifact-btn" onclick="openArtifactPreview(\'' + escapedRel + '\', \'' + escapedName + '\')" title="Preview file in modal" aria-label="Preview ' + art.name + '">' +
+                            previewBtn = '<button class="artifact-btn" data-h-click="openArtifactPreview" data-h-arg="' + escapeHtml(art.relativePath || '') + '" data-h-arg2="' + escapeHtml(art.name || '') + '" title="Preview file in modal" aria-label="Preview ' + art.name + '">' +
                                 '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>' +
                                 ' Preview' +
                                 '</button>';
@@ -2958,7 +3213,7 @@
                             : (st.isWaitingForAgent ? (' <span class="stage-agent-waiting-chip" style="font-size:0.65rem; padding:0 4px;" title="' + (st.agentQueueReason || 'Waiting for executor').replace(/"/g, '&quot;') + '">Waiting</span>') : '');
                         var durText = (st.durationMillis > 0) ? formatDuration(st.durationMillis) : (isSkipped ? '—' : '0s');
 
-                        html += '<tr class="' + rowClasses + '" onclick="selectStageFromAgentModal(\'' + st.id + '\')" onkeydown="if(event.key===\'Enter\'||event.key===\' \'){event.preventDefault();selectStageFromAgentModal(\'' + st.id + '\');}" title="Click to inspect ' + (st.name || '').replace(/"/g, '&quot;') + '" role="button" tabindex="0">';
+                        html += '<tr class="' + rowClasses + '" data-h-click="selectStageFromAgentModal" data-h-arg="' + escapeHtml(st.id) + '" data-h-enter-click="1" title="Click to inspect ' + (st.name || '').replace(/"/g, '&quot;') + '" role="button" tabindex="0">';
                         html += '  <td><div class="agent-stage-name-cell"><span class="agent-stage-icon">' + stIcon + '</span><span class="agent-stage-name">' + st.name + '</span>' + branchBadge + currentBadge + allocBadge + '</div></td>';
                         html += '  <td><span class="agent-status-pill ' + pillClass + '"><span class="agent-status-pill-dot"></span>' + pillLabel + '</span></td>';
                         html += '  <td class="agent-stage-duration">' + durText + '</td>';
@@ -2985,7 +3240,7 @@
                         var isAllActive = (targetAgent === 'ALL');
                         var pillsHtml = '';
                         // 1. All Agents Overview pill
-                        pillsHtml += '<button class="agent-pill-btn' + (isAllActive ? ' active' : '') + '" onclick="renderAgentModalContent(null, \'ALL\')"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="vertical-align:-1px;"><circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg> All Agents (' + rawAgents.length + ')</button>';
+                        pillsHtml += '<button class="agent-pill-btn' + (isAllActive ? ' active' : '') + '" data-h-click="renderAgentModalContentAll"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="vertical-align:-1px;"><circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg> All Agents (' + rawAgents.length + ')</button>';
 
                         // 2. Individual agent pills
                         for (var p = 0; p < rawAgents.length; p++) {
@@ -2993,7 +3248,7 @@
                             var isAgActive = (!isAllActive && ag.toLowerCase() === targetAgent.toLowerCase());
                             var escAg = ag.replace(/'/g, "\\'");
                             var color = AGENT_COLORS[p % AGENT_COLORS.length].bg;
-                            pillsHtml += '<button class="agent-pill-btn' + (isAgActive ? ' active' : '') + '" onclick="renderAgentModalContent(null, \'' + escAg + '\')"><span class="agent-legend-dot" style="background:' + color + ';"></span>' + ICON_SERVER + ag + '</button>';
+                            pillsHtml += '<button class="agent-pill-btn' + (isAgActive ? ' active' : '') + '" data-h-click="renderAgentModalContentByName" data-h-arg="' + escapeHtml(ag) + '"><span class="agent-legend-dot" style="background:' + color + ';"></span>' + ICON_SERVER + ag + '</button>';
                         }
                         pillsContainer.innerHTML = pillsHtml;
                         pillsContainer.style.display = 'flex';
@@ -3084,9 +3339,9 @@
                                 var escStatName = stat.name.replace(/'/g, "\\'");
                                 var tip = stat.name + ': ' + stat.executedCount + ' stage' + (stat.executedCount !== 1 ? 's' : '') + ' ran' + (stat.skipCount > 0 ? ' (+' + stat.skipCount + ' skipped)' : '') + ' (' + formatDuration(stat.durationMillis) + ' — ' + pct.toFixed(0) + '%)';
 
-                                barHtml += '<div class="agent-distribution-segment" style="width:' + pct.toFixed(1) + '%; background:' + stat.color + ';" title="' + tip + '" onclick="renderAgentModalContent(null, \'' + escStatName + '\')"></div>';
+                                barHtml += '<div class="agent-distribution-segment" style="width:' + pct.toFixed(1) + '%; background:' + stat.color + ';" title="' + tip + '" data-h-click="renderAgentModalContentByName" data-h-arg="' + escapeHtml(stat.name) + '"></div>';
 
-                                legendHtml += '<div class="agent-legend-item" onclick="renderAgentModalContent(null, \'' + escStatName + '\')" title="' + tip + ' — Click to view agent details">';
+                                legendHtml += '<div class="agent-legend-item" data-h-click="renderAgentModalContentByName" data-h-arg="' + escapeHtml(stat.name) + '" title="' + tip + ' — Click to view agent details">';
                                 legendHtml += '<span class="agent-legend-dot" style="background:' + stat.color + ';"></span>';
                                 legendHtml += '<span>' + stat.name + ' <span style="opacity:0.65; font-weight:normal;">(' + stat.executedCount + ' • ' + formatDuration(stat.durationMillis) + ')</span></span>';
                                 legendHtml += '</div>';
@@ -3139,8 +3394,8 @@
                                     cardsHtml += '        <span class="agent-overview-metric-pill success">' + aStat.successCount + ' Passed</span>';
                                 }
                                 cardsHtml += '      </div>';
-                                cardsHtml += '      <button type="button" class="agent-btn-action" id="agent-toggle-stages-btn-' + c + '" data-show-text="' + showBtnText + '" onclick="toggleAgentCardStages(' + c + ')" title="Toggle stages list for ' + escAgentC + '" style="padding:0.25rem 0.6rem; font-size:0.7rem;">' + btnText + '</button>';
-                                cardsHtml += '      <button type="button" class="agent-btn-action" onclick="renderAgentModalContent(null, \'' + escAgentC + '\')" title="Focus on this agent" style="padding:0.25rem 0.6rem; font-size:0.7rem;">Focus →</button>';
+                                cardsHtml += '      <button type="button" class="agent-btn-action" id="agent-toggle-stages-btn-' + c + '" data-show-text="' + showBtnText + '" data-h-click="toggleAgentCardStages" data-h-arg="' + c + '" title="Toggle stages list for ' + escAgentC + '" style="padding:0.25rem 0.6rem; font-size:0.7rem;">' + btnText + '</button>';
+                                cardsHtml += '      <button type="button" class="agent-btn-action" data-h-click="renderAgentModalContentByName" data-h-arg="' + escapeHtml(aStat.name) + '" title="Focus on this agent" style="padding:0.25rem 0.6rem; font-size:0.7rem;">Focus →</button>';
                                 cardsHtml += '      <a href="' + computerUrl + '" target="_blank" class="agent-btn-action" title="Open Jenkins Node page in new tab" style="padding:0.25rem 0.5rem; font-size:0.7rem;"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg></a>';
                                 cardsHtml += '    </div>';
                                 cardsHtml += '  </div>';
@@ -3380,6 +3635,16 @@
                     }
                     scanStageDurations(data.stages);
 
+                    var synToggleWrap = document.getElementById('ctrl-hide-synthetic-wrap');
+                    var synToggleChk = document.getElementById('ctrl-hide-synthetic');
+                    var hasSyn = hasSyntheticStages(data.stages);
+                    if (synToggleWrap) {
+                        synToggleWrap.style.display = hasSyn ? '' : 'none';
+                    }
+                    if (synToggleChk) {
+                        synToggleChk.checked = hideSynthetic;
+                    }
+
                     function filterVisibleChildren(children) {
                         if (!children || !children.length) return [];
                         var out = [];
@@ -3387,10 +3652,10 @@
                             var ch = children[ci];
                             if (ch.children && ch.children.length > 0) {
                                 var subVis = filterVisibleChildren(ch.children);
-                                if (subVis.length > 0 || !hideSkipped) {
+                                if (subVis.length > 0 || (!hideSkipped && !hideSynthetic)) {
                                     out.push(ch);
                                 }
-                            } else if (!hideSkipped || !(ch.status && ch.status.indexOf("SKIPPED") !== -1)) {
+                            } else if (!shouldHideStageByFilters(ch, hideSkipped, hideSynthetic)) {
                                 out.push(ch);
                             }
                         }
@@ -3411,7 +3676,7 @@
                                 });
                             }
                         } else {
-                            if (!hideSkipped || !(stage.status && stage.status.indexOf("SKIPPED") !== -1)) {
+                            if (!shouldHideStageByFilters(stage, hideSkipped, hideSynthetic)) {
                                 visibleColumns.push({
                                     isParallel: false,
                                     stage: stage
@@ -3421,7 +3686,7 @@
                     }
 
                     if (visibleColumns.length === 0) {
-                        flowContainer.innerHTML = '<div style="padding:2rem; color:#64748b; text-align:center;">All stages in this run are skipped. Uncheck &quot;Hide Skipped&quot; above to view them.</div>';
+                        flowContainer.innerHTML = '<div style="padding:2rem; color:#64748b; text-align:center;">All stages in this run are hidden by active filters. Uncheck &quot;Hide Skipped&quot; or &quot;Hide Setup/Post&quot; above to view them.</div>';
                         return;
                     }
 
@@ -3524,7 +3789,7 @@
                                 html += '<span class="parallel-matrix-badge">MATRIX</span>';
                             }
                             html += '</div>';
-                            html += '<button type="button" class="parallel-toggle-btn" title="Toggle parallel view" onclick="window.toggleParallelStack(this, event)" aria-expanded="true">';
+                            html += '<button type="button" class="parallel-toggle-btn" title="Toggle parallel view" data-h-click="toggleParallelStack" aria-expanded="true">';
                             html += '<svg class="parallel-toggle-icon" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="6 9 12 15 18 9"/></svg>';
                             html += '</button>';
                             html += '</div>'; // end parallel-label-top
@@ -3565,7 +3830,7 @@
                             html += '</div>';
                             html += '</div>';
 
-                            html += '<div class="parallel-collapsed-card" onclick="window.toggleParallelStack(this, event)" title="Click to expand parallel branches">';
+                            html += '<div class="parallel-collapsed-card" data-h-click="toggleParallelStack" title="Click to expand parallel branches">';
                             html += '<div class="parallel-collapsed-header">';
                             html += '<span>' + col.children.length + (isMatrixStack ? ' Matrix Cells' : ' Parallel Branches') + '</span>';
                             html += '<span>' + (parallelDur > 0 ? formatDuration(parallelDur) : '') + '</span>';
@@ -3752,7 +4017,7 @@
                         if (idx > 0) {
                             html += '<span class="graph-min-arrow" aria-hidden="true">\u2192</span>';
                         }
-                        html += '<button type="button" class="graph-min-pill' + (isSel ? ' is-selected' : '') + '" id="graph-min-pill-' + st.id + '" onclick="selectStage(\'' + st.id + '\')" title="' + escapeHtml(st.name + ' (' + stat + (durFmt ? ', ' + durFmt : '') + ')') + '">';
+                        html += '<button type="button" class="graph-min-pill' + (isSel ? ' is-selected' : '') + '" id="graph-min-pill-' + st.id + '" data-h-click="selectStage" data-h-arg="' + escapeHtml(st.id) + '" title="' + escapeHtml(st.name + ' (' + stat + (durFmt ? ', ' + durFmt : '') + ')') + '">';
                         html += '<span class="stage-picker-dot ' + dotCls + '" aria-hidden="true"></span>';
                         html += '<span>' + escapeHtml(middleEllipsis(st.name, 26)) + '</span>';
                         if (durFmt) {
@@ -4155,6 +4420,9 @@
                     var isSelected = (selectedStageId === stage.id);
                     var selectedClass = isSelected ? " selected" : "";
                     var optionalClass = stage.optional ? " is-optional" : "";
+                    var syntheticClass = stage.syntheticType
+                        ? (" is-synthetic synthetic-" + String(stage.syntheticType).toLowerCase())
+                        : "";
                     var agentStr = stage.agent ? stage.agent : "Built-In Node";
 
                     var isSkipped = (status.indexOf("SKIPPED") !== -1 || status === "NOT_EXECUTED" || (stage.pauseDurationMillis === -1));
@@ -4222,20 +4490,21 @@
                             ? '<span class="stage-badge-substage" title="' + escapeHtml(subStageTooltip || ('Cell stages: ' + stage.name)) + '">' + escapeHtml(middleEllipsis(stage.name, 38)) + '</span>'
                             : '');
                     var currentAttr = isSelected ? ' aria-current="step"' : '';
-                    var card = '<div id="stage-card-' + stage.id + '" data-status="' + status + '" class="stage-node status-' + status + optionalClass + selectedClass + '" role="button" tabindex="0" aria-pressed="' + (isSelected ? 'true' : 'false') + '"' + currentAttr + ' aria-label="' + a11yLabel.replace(/"/g, '&quot;') + '" onclick="selectStage(\'' + stage.id + '\')" onkeydown="handleStageKeyNav(event, \'' + stage.id + '\')">';
+                    var triageBadgesHtml = buildStageTriageBadgesHtml(stage);
+                    var card = '<div id="stage-card-' + stage.id + '" data-stage-id="' + escapeHtml(stage.id) + '" data-status="' + status + '" class="stage-node status-' + status + optionalClass + syntheticClass + selectedClass + '" role="button" tabindex="0" aria-pressed="' + (isSelected ? 'true' : 'false') + '"' + currentAttr + ' aria-label="' + a11yLabel.replace(/"/g, '&quot;') + '" data-h-click="selectStage" data-h-arg="' + escapeHtml(stage.id) + '" data-h-key="handleStageKeyNav" data-h-arg="' + escapeHtml(stage.id) + '">';
                     card += '<div class="stage-selected-pill" aria-hidden="true"><span class="stage-selected-pill-dot"></span>Viewing</div>';
                     card += '<div class="stage-active-strip" aria-hidden="true"></div>';
                     card += '<div class="stage-drawer-pointer" aria-hidden="true"></div>';
                     card += '<div class="stage-header">';
                     if (isMultiStageMatrixCell) {
-                        card += '<div class="stage-title-wrap">' + matrixPillsHtml + optionalBadge + bottleneckBadge + subStageBadge + '</div>';
+                        card += '<div class="stage-title-wrap">' + matrixPillsHtml + triageBadgesHtml + optionalBadge + bottleneckBadge + subStageBadge + '</div>';
                     } else {
-                        card += '<div class="stage-title-wrap"><div class="stage-name" title="' + escapeHtml(stage.name) + '">' + escapeHtml(middleEllipsis(stage.name, 34)) + '</div>' + optionalBadge + bottleneckBadge + subStageBadge + matrixPillsHtml + '</div>';
+                        card += '<div class="stage-title-wrap"><div class="stage-name" title="' + escapeHtml(stage.name) + '">' + escapeHtml(middleEllipsis(stage.name, 34)) + '</div>' + triageBadgesHtml + optionalBadge + bottleneckBadge + subStageBadge + matrixPillsHtml + '</div>';
                     }
                     card += '<div class="stage-card-actions">';
                     card += '<span class="stage-status-icon" title="Stage status: ' + status + '">' + icon + '</span>';
                     var escapedStageName = stage.name.replace(/'/g, "\\'");
-                    card += '<button class="stage-card-link-btn" title="Copy direct link to stage: ' + stage.name.replace(/"/g, '&quot;') + '" onclick="event.stopPropagation(); copyStageCardLink(\'' + stage.id + '\', \'' + escapedStageName + '\')" aria-label="Copy direct link to stage ' + stage.name.replace(/"/g, '&quot;') + '">';
+                    card += '<button class="stage-card-link-btn" title="Copy direct link to stage: ' + stage.name.replace(/"/g, '&quot;') + '" data-h-click="copyStageCardLink" data-h-arg="' + escapeHtml(stage.id) + '" data-h-arg2="' + escapeHtml(stage.name) + '" data-h-stop="1" aria-label="Copy direct link to stage ' + stage.name.replace(/"/g, '&quot;') + '">';
                     card += '<svg aria-hidden="true" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>';
                     card += '</button>';
                     if (stage.restartable) {
@@ -4247,7 +4516,7 @@
                             }
                         }
                         var escapedTargetRestartName = targetRestartName.replace(/'/g, "\\'");
-                        card += '<button class="stage-card-restart-btn" title="Restart pipeline from stage: ' + targetRestartName.replace(/"/g, '&quot;') + '" onclick="event.stopPropagation(); triggerRestartStage(\'' + escapedTargetRestartName + '\')" aria-label="Restart pipeline from stage ' + targetRestartName.replace(/"/g, '&quot;') + '">';
+                        card += '<button class="stage-card-restart-btn" title="Restart pipeline from stage: ' + targetRestartName.replace(/"/g, '&quot;') + '" data-h-click="triggerRestartStage" data-h-arg="' + escapeHtml(targetRestartName) + '" data-h-stop="1" aria-label="Restart pipeline from stage ' + targetRestartName.replace(/"/g, '&quot;') + '">';
                         card += '<svg aria-hidden="true" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 4v6h6"/><path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10"/></svg>';
                         card += '</button>';
                     }
@@ -4282,7 +4551,7 @@
                     card += '</div>';
                     if (hasMultipleAgents || hasAgentWaitInfo) {
                         card += '<div class="stage-meta-row">';
-                        card += '<span>Agent:</span><span class="stage-agent-badge" title="Agent: ' + agentStr.replace(/"/g, '&quot;') + ' \u2014 Click for agent details" onclick="event.stopPropagation(); openAgentModal(\'' + stage.id + '\', \'' + escapedAgent + '\')" onkeydown="if(event.key===\'Enter\'||event.key===\' \'){event.preventDefault();event.stopPropagation();openAgentModal(\'' + stage.id + '\', \'' + escapedAgent + '\');}" role="button" tabindex="0" aria-label="View agent details for ' + agentStr.replace(/"/g, '&quot;') + '">' + ICON_SERVER + agentStr + '</span>';
+                        card += '<span>Agent:</span><span class="stage-agent-badge" title="Agent: ' + agentStr.replace(/"/g, '&quot;') + ' \u2014 Click for agent details" data-h-click="openAgentModal" data-h-arg="' + escapeHtml(stage.id) + '" data-h-arg2="' + escapeHtml(agentStr) + '" data-h-stop="1" data-h-enter-click="1" role="button" tabindex="0" aria-label="View agent details for ' + agentStr.replace(/"/g, '&quot;') + '">' + ICON_SERVER + agentStr + '</span>';
                         if (stage.isWaitingForAgent) {
                             var waitReason = stage.agentQueueReason || "Waiting for agent executor...";
                             card += ' <span class="stage-agent-waiting-chip" title="' + waitReason.replace(/"/g, '&quot;') + '">' + ICON_HOURGLASS + 'Waiting for Agent</span>';
@@ -4300,7 +4569,7 @@
 
                     if (stage.hasArtifacts && stage.artifactCount > 0) {
                         card += '<div class="stage-meta-row" style="margin-top:2px;">';
-                        card += '<span class="stage-artifacts-badge" title="' + stage.artifactCount + ' artifact(s) generated by this stage \u2014 click to view in modal" onclick="event.stopPropagation(); openArtifactsModal(\'' + stage.id + '\')">';
+                        card += '<span class="stage-artifacts-badge" title="' + stage.artifactCount + ' artifact(s) generated by this stage \u2014 click to view in modal" data-h-click="openArtifactsModal" data-h-arg="' + escapeHtml(stage.id) + '" data-h-stop="1">';
                         card += '<svg aria-hidden="true" width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-1px; margin-right:3px;"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/><polyline points="3.27 6.96 12 12.01 20.73 6.96"/><line x1="12" y1="22.08" x2="12" y2="12"/></svg>';
                         card += stage.artifactCount + ' artifacts';
                         card += '</span></div>';
@@ -4327,7 +4596,7 @@
                     if (hasMultipleAgents || hasAgentWaitInfo || (stage.hasArtifacts && stage.artifactCount > 0)) {
                         card += '<div class="stage-compact-agent-row">';
                         if (hasMultipleAgents || hasAgentWaitInfo) {
-                            card += '<span class="stage-agent-badge" style="max-width:125px;" title="Agent: ' + agentStr.replace(/"/g, '&quot;') + ' \u2014 Click for agent details" onclick="event.stopPropagation(); openAgentModal(\'' + stage.id + '\', \'' + escapedAgent + '\')" onkeydown="if(event.key===\'Enter\'||event.key===\' \'){event.preventDefault();event.stopPropagation();openAgentModal(\'' + stage.id + '\', \'' + escapedAgent + '\');}" role="button" tabindex="0" aria-label="View agent details for ' + agentStr.replace(/"/g, '&quot;') + '">' + ICON_SERVER + displayAgent + '</span>';
+                            card += '<span class="stage-agent-badge" style="max-width:125px;" title="Agent: ' + agentStr.replace(/"/g, '&quot;') + ' \u2014 Click for agent details" data-h-click="openAgentModal" data-h-arg="' + escapeHtml(stage.id) + '" data-h-arg2="' + escapeHtml(agentStr) + '" data-h-stop="1" data-h-enter-click="1" role="button" tabindex="0" aria-label="View agent details for ' + agentStr.replace(/"/g, '&quot;') + '">' + ICON_SERVER + displayAgent + '</span>';
                         }
                         if (stage.isWaitingForAgent) {
                             var waitReasonCompact = stage.agentQueueReason || "Waiting for agent executor...";
@@ -4336,7 +4605,7 @@
                             card += ' <span class="stage-agent-alloc-chip" style="font-size:0.64rem; padding:0 4px;" title="Agent allocation wait: ' + (stage.formattedAgentAllocation || formatDuration(stage.agentAllocationMillis)) + '">Alloc: ' + (stage.formattedAgentAllocation || formatDuration(stage.agentAllocationMillis)) + '</span>';
                         }
                         if (stage.hasArtifacts && stage.artifactCount > 0) {
-                            card += '<span class="stage-artifacts-badge" style="padding:0 4px;" title="' + stage.artifactCount + ' artifacts" onclick="event.stopPropagation(); openArtifactsModal(\'' + stage.id + '\')">';
+                            card += '<span class="stage-artifacts-badge" style="padding:0 4px;" title="' + stage.artifactCount + ' artifacts" data-h-click="openArtifactsModal" data-h-arg="' + escapeHtml(stage.id) + '" data-h-stop="1">';
                             card += '<svg aria-hidden="true" width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="vertical-align:-1px;"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/></svg> ' + stage.artifactCount;
                             card += '</span>';
                         }
@@ -5377,7 +5646,7 @@
                     var optBadge = (step.optional || (step.displayName && step.displayName.toLowerCase().indexOf('optional') !== -1))
                         ? '<span class="stage-banner-badge stage-badge-optional" style="margin-left:0.3rem;">OPT</span>' : '';
                     var pausedBadge = (st === 'PAUSED_INPUT')
-                        ? '<button type="button" class="btn-input-proceed" style="padding:2px 8px; font-size:0.68rem; margin-left:0.4rem;" onclick="event.stopPropagation(); openInputApprovalModal(0);">Review Input</button>' : '';
+                        ? '<button type="button" class="btn-input-proceed" style="padding:2px 8px; font-size:0.68rem; margin-left:0.4rem;" data-h-click="openInputApprovalModal" data-h-arg="0" data-h-stop="1">Review Input</button>' : '';
                     var closureBadge = buildClosureBadgeHtml(step);
                     var slowestBadge = (rt && rt.slowestStepId === step.id)
                         ? '<span class="step-slowest-badge" title="Slowest step in this stage (' + formatStepDuration(step.durationMillis) + ')">' + ICON_BOLT + 'SLOWEST</span>'
@@ -5400,7 +5669,7 @@
                     var html = '';
                     html += '<div class="' + itemClasses + '" id="step-item-' + step.id + '" data-status="' + st + '" data-parent="' + (step.parentStepId || '') + '" data-depth="' + depth + '">';
                     // Accordion Row
-                    html += '<div class="accordion-step-row" id="step-row-' + step.id + '" style="' + rowStyle + '" role="button" tabindex="0" aria-expanded="false" aria-controls="step-log-' + step.id + '" onclick="toggleStepAccordion(\'' + step.id + '\')" onkeydown="handleStepRowKey(event, \'' + step.id + '\')">';
+                    html += '<div class="accordion-step-row" id="step-row-' + step.id + '" style="' + rowStyle + '" role="button" tabindex="0" aria-expanded="false" aria-controls="step-log-' + step.id + '" data-h-click="toggleStepAccordion" data-h-arg="' + escapeHtml(step.id) + '" data-h-key="handleStepRowKey" data-h-arg="' + escapeHtml(step.id) + '">';
                     html += '<div class="accordion-step-left">';
                     if (treeBranch) {
                         html += treeBranch;
@@ -5414,18 +5683,23 @@
                     if (cleanArgsPreview) {
                         html += '<span class="step-args" title="' + escapeHtml(argsStr) + '">' + escapeHtml(cleanArgsPreview) + '</span>';
                     }
-                    html += optBadge + pausedBadge + closureBadge + slowestBadge + livePill;
+                    var stepTriageBadges = buildStepTriageBadgesHtml(step);
+                    html += optBadge + pausedBadge + stepTriageBadges + closureBadge + slowestBadge + livePill;
                     html += '<span class="step-chevron"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="9 18 15 12 9 6"/></svg></span>';
                     html += '</div>';
 
                     html += '<div class="accordion-step-right">';
                     html += '<span class="step-row-match-badge" id="step-row-match-' + step.id + '" style="display:none;"></span>';
                     html += '<span class="step-dur-wrap" id="step-dur-' + step.id + '">' + buildStepDurationHtml(step, rt) + '</span>';
-                    html += '<a href="' + classicLogUrl + '" target="_blank" class="step-external-link" title="Open classic step log in new tab" onclick="event.stopPropagation();">';
+                    html += '<a href="' + classicLogUrl + '" target="_blank" class="step-external-link" title="Open classic step log in new tab" data-h-stop="1">';
                     html += '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>';
                     html += '</a>';
                     html += '</div>';
                     html += '</div>';
+
+                    if (step.downstreamBuild) {
+                        html += buildDownstreamBuildCardHtml(step.downstreamBuild, appRootUrl);
+                    }
 
                     // Step Inline Log (hidden by CSS for closures that merely wrap other steps)
                     var wrapPref = (window._stepWrapLines !== false);
@@ -5437,37 +5711,37 @@
                     html += '<span class="step-match-pill" id="step-match-pill-' + step.id + '" style="display:none;"></span>';
                     html += '<div class="inline-step-filter-wrap">';
                     html += '<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>';
-                    html += '<input type="text" class="inline-step-filter-input" id="step-filter-input-' + step.id + '" placeholder="Filter step output..." oninput="filterSingleStepLog(\'' + step.id + '\', this.value)" onclick="event.stopPropagation();" aria-label="Filter output for this step"/>';
+                    html += '<input type="text" class="inline-step-filter-input" id="step-filter-input-' + step.id + '" placeholder="Filter step output..." data-h-input="filterSingleStepLog" data-h-arg="' + escapeHtml(step.id) + '" data-h-stop="1" aria-label="Filter output for this step"/>';
                     html += '</div>';
                     html += '</div>';
                     html += '<div class="inline-log-actions">';
 
                     var isStepActive = isRunLive() && (isStepActiveStatus(st) || (stage && stage.status === 'IN_PROGRESS' && !(st === 'SUCCESS' || st === 'FAILED' || st === 'FAILURE' || st === 'ABORTED' || st === 'UNSTABLE' || st.indexOf('SKIPPED') !== -1 || st === 'NOT_EXECUTED')));
                     if (isStepActive) {
-                        html += '<button class="inline-log-btn live-tail-btn live-tail-active" id="btn-tail-step-' + step.id + '" onclick="toggleStepLiveTail(\'' + step.id + '\')" title="Toggle auto-following live log stream"><span class="live-tail-dot"></span><span id="label-tail-step-' + step.id + '">Live Tail</span></button>';
+                        html += '<button class="inline-log-btn live-tail-btn live-tail-active" id="btn-tail-step-' + step.id + '" data-h-click="toggleStepLiveTail" data-h-arg="' + escapeHtml(step.id) + '" title="Toggle auto-following live log stream"><span class="live-tail-dot"></span><span id="label-tail-step-' + step.id + '">Live Tail</span></button>';
                     }
 
-                    html += '<button type="button" class="inline-log-btn' + (wrapPref ? ' is-active' : '') + '" id="btn-wrap-step-' + step.id + '" onclick="toggleStepWordWrap(\'' + step.id + '\')" title="Toggle word wrapping for long lines">';
+                    html += '<button type="button" class="inline-log-btn' + (wrapPref ? ' is-active' : '') + '" id="btn-wrap-step-' + step.id + '" data-h-click="toggleStepWordWrap" data-h-arg="' + escapeHtml(step.id) + '" title="Toggle word wrapping for long lines">';
                     html += '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="3" y1="6" x2="21" y2="6"/><path d="M3 12h15a3 3 0 1 1 0 6h-4"/><polyline points="16 16 14 18 16 20"/><line x1="3" y1="18" x2="10" y2="18"/></svg>';
                     html += '<span>Wrap</span></button>';
 
-                    html += '<button type="button" class="inline-log-btn' + (tallPref ? ' is-active' : '') + '" id="btn-tall-step-' + step.id + '" onclick="toggleStepTallView(\'' + step.id + '\')" title="Toggle expanded log viewer height">';
+                    html += '<button type="button" class="inline-log-btn' + (tallPref ? ' is-active' : '') + '" id="btn-tall-step-' + step.id + '" data-h-click="toggleStepTallView" data-h-arg="' + escapeHtml(step.id) + '" title="Toggle expanded log viewer height">';
                     html += '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 3 21 3 21 9"/><polyline points="9 21 3 21 3 15"/><line x1="21" y1="3" x2="14" y2="10"/><line x1="3" y1="21" x2="10" y2="14"/></svg>';
                     html += '<span id="label-tall-step-' + step.id + '">' + (tallPref ? 'Compact' : 'Expand') + '</span></button>';
 
-                    html += '<button type="button" class="inline-log-btn" onclick="scrollStepTerminalEdge(\'' + step.id + '\', \'top\')" title="Scroll to top of step output">';
+                    html += '<button type="button" class="inline-log-btn" data-h-click="scrollStepTerminalEdge" data-h-arg="' + escapeHtml(step.id) + '" data-h-arg2="top" title="Scroll to top of step output">';
                     html += '<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="19" x2="12" y2="5"/><polyline points="5 12 12 5 19 12"/></svg>';
                     html += '<span>Top</span></button>';
 
-                    html += '<button type="button" class="inline-log-btn" onclick="scrollStepTerminalEdge(\'' + step.id + '\', \'bottom\')" title="Scroll to bottom of step output">';
+                    html += '<button type="button" class="inline-log-btn" data-h-click="scrollStepTerminalEdge" data-h-arg="' + escapeHtml(step.id) + '" data-h-arg2="bottom" title="Scroll to bottom of step output">';
                     html += '<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="5" x2="12" y2="19"/><polyline points="19 12 12 19 5 12"/></svg>';
                     html += '<span>Bottom</span></button>';
 
-                    html += '<button class="inline-log-btn" id="btn-share-step-' + step.id + '" onclick="copyCurrentDeepLink(\'step\', \'' + step.id + '\')" title="Copy direct link to this step / line">';
+                    html += '<button class="inline-log-btn" id="btn-share-step-' + step.id + '" data-h-click="copyCurrentDeepLinkStep" data-h-arg="' + escapeHtml(step.id) + '" title="Copy direct link to this step / line">';
                     html += '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>';
                     html += '<span id="btn-share-label-' + step.id + '">Share Step</span>';
                     html += '</button>';
-                    html += '<button class="inline-log-btn" onclick="copyStepConsoleLog(\'' + step.id + '\')" title="Copy step output to clipboard">Copy Log</button>';
+                    html += '<button class="inline-log-btn" data-h-click="copyStepConsoleLog" data-h-arg="' + escapeHtml(step.id) + '" title="Copy step output to clipboard">Copy Log</button>';
                     html += '<a class="inline-log-btn" href="' + horizonBaseUrl + 'apiLog?nodeId=' + encodeURIComponent(step.id) + '&download=true" download="step-' + encodeURIComponent(step.id) + '.txt" title="Download step output as text file">';
                     html += '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>';
                     html += '<span>Download</span>';
@@ -5981,6 +6255,9 @@
                     if (st !== 'SUCCESS') return false;
                     if (isStepGroup(step)) return false;
                     if (step.parentStepId) return false;
+                    if (step.downstreamBuild) return false;
+                    if (step.timedOut) return false;
+                    if (step.retryAttempt && step.retryAttempt > 1) return false;
                     if (targetStepId && step.id === targetStepId) return false;
                     if (rt && rt.slowestStepId && step.id === rt.slowestStepId) return false;
                     if (rt && rt.leaf && rt.leaf[step.id]) return false;
@@ -6173,6 +6450,191 @@
                         '</div>';
                 }
 
+                function openGlobalLogSearchModal(prefill) {
+                    var modal = document.getElementById('global-log-search-modal');
+                    if (!modal) return;
+                    modal.classList.add('active');
+                    var input = document.getElementById('global-log-search-input');
+                    if (input) {
+                        if (typeof prefill === 'string' && prefill.length > 0) {
+                            input.value = prefill;
+                        }
+                        var clr = document.getElementById('gls-clear-btn');
+                        if (clr) clr.style.display = input.value ? '' : 'none';
+                        setTimeout(function() {
+                            input.focus();
+                            input.select();
+                        }, 30);
+                        if (typeof prefill === 'string' && prefill.trim().length > 0) {
+                            executeGlobalLogSearch();
+                        }
+                    }
+                }
+
+                function closeGlobalLogSearchModal() {
+                    var modal = document.getElementById('global-log-search-modal');
+                    if (modal) modal.classList.remove('active');
+                }
+
+                function jumpToLogSearchMatch(stageId, stepId, lineNumber) {
+                    closeGlobalLogSearchModal();
+                    if (!stageId) return;
+                    // If the target stage is currently hidden by filters, temporarily reveal it
+                    if (graphData && graphData.stages) {
+                        var targetStage = findStage(graphData.stages, stageId);
+                        if (targetStage) {
+                            var needsRerender = false;
+                            if (hideSkipped && targetStage.status && targetStage.status.indexOf('SKIPPED') !== -1) {
+                                hideSkipped = false;
+                                var chkSkip = document.getElementById('ctrl-hide-skipped');
+                                if (chkSkip) chkSkip.checked = false;
+                                needsRerender = true;
+                            }
+                            if (hideSynthetic && targetStage.syntheticType) {
+                                hideSynthetic = false;
+                                var chkSyn = document.getElementById('ctrl-hide-synthetic');
+                                if (chkSyn) chkSyn.checked = false;
+                                needsRerender = true;
+                            }
+                            if (needsRerender) {
+                                renderGraph(graphData);
+                            }
+                        }
+                    }
+                    var lineNum = parseInt(lineNumber, 10);
+                    var lineRange = (!isNaN(lineNum) && lineNum > 0) ? { start: lineNum, end: lineNum } : null;
+                    selectStage(stageId, false, stepId || null, lineRange, false);
+                }
+
+                function renderGlobalLogSearchResults(data) {
+                    var statusBar = document.getElementById('gls-status-bar');
+                    var body = document.getElementById('gls-results-body');
+                    if (!body) return;
+
+                    var matches = (data && Array.isArray(data.matches)) ? data.matches : [];
+                    if (statusBar) {
+                        var statusHtml = '<span><strong>' + matches.length + '</strong> ' + (matches.length === 1 ? 'match' : 'matches') +
+                            ' across ' + (data.searchedStages || 0) + ' ' + ((data.searchedStages || 0) === 1 ? 'stage' : 'stages') +
+                            ' (' + (data.searchedSteps || 0) + ' ' + ((data.searchedSteps || 0) === 1 ? 'step' : 'steps') + ') in ' +
+                            (data.durationMillis || 0) + 'ms</span>';
+                        if (data.truncated) {
+                            statusHtml += '<span class="gls-trunc-badge">' + (data.byteCapReached ? 'Byte cap reached — narrow query or scope' : ('Showing first ' + matches.length + ' matches')) + '</span>';
+                        }
+                        statusBar.innerHTML = statusHtml;
+                    }
+
+                    if (matches.length === 0) {
+                        body.innerHTML = '<div class="gls-empty-state">' +
+                            '<svg aria-hidden="true" width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>' +
+                            '<div>No log lines matched <code>' + escapeHtml(data.query || '') + '</code>.</div>' +
+                            '<div class="gls-empty-hint">Try loosening case sensitivity, toggling regex mode, or switching scope to All Stages.</div>' +
+                            '</div>';
+                        return;
+                    }
+
+                    var groups = groupLogSearchMatchesByStage(matches);
+                    var html = '';
+                    for (var g = 0; g < groups.length; g++) {
+                        var grp = groups[g];
+                        var gSt = (grp.stageStatus || 'SUCCESS').toUpperCase();
+                        var dotCls = 'dot-success';
+                        if (gSt === 'FAILED' || gSt === 'FAILURE') dotCls = 'dot-failed';
+                        else if (gSt === 'UNSTABLE') dotCls = 'dot-unstable';
+                        else if (gSt === 'IN_PROGRESS') dotCls = 'dot-in-progress';
+                        else if (gSt === 'PAUSED_INPUT') dotCls = 'dot-paused-input';
+                        else if (gSt === 'ABORTED' || gSt.indexOf('SKIPPED') !== -1) dotCls = 'dot-skipped';
+
+                        html += '<div class="gls-stage-group">';
+                        html += '<div class="gls-stage-group-header">';
+                        html += '<div class="gls-stage-group-title">';
+                        html += '<span class="stage-picker-dot ' + dotCls + '" aria-hidden="true"></span>';
+                        if (grp.parentStageName) {
+                            html += '<span class="gls-stage-parent">' + escapeHtml(grp.parentStageName) + ' / </span>';
+                        }
+                        html += '<span class="gls-stage-name">' + escapeHtml(grp.stageName) + '</span>';
+                        html += '</div>';
+                        html += '<span class="gls-stage-count">' + grp.items.length + ' ' + (grp.items.length === 1 ? 'hit' : 'hits') + '</span>';
+                        html += '</div>';
+
+                        html += '<div class="gls-match-list">';
+                        for (var m = 0; m < grp.items.length; m++) {
+                            var item = grp.items[m];
+                            var snippetHtml = highlightLogSearchSnippet(item.lineText, item.matchStart, item.matchLength);
+                            html += '<button type="button" class="gls-match-row" data-phase2-action="jump-log-match" data-stage-id="' + escapeHtml(item.stageId || '') + '" data-step-id="' + escapeHtml(item.stepId || '') + '" data-line-num="' + escapeHtml(String(item.lineNumber || 1)) + '">';
+                            html += '<div class="gls-match-meta">';
+                            html += '<span class="gls-match-step">' + escapeHtml(item.stepName || 'Step') + '</span>';
+                            html += '<span class="gls-match-line-badge">L' + escapeHtml(String(item.lineNumber || 1)) + '</span>';
+                            html += '</div>';
+                            if (item.contextBefore) {
+                                html += '<div class="gls-match-ctx">' + escapeHtml(item.contextBefore) + '</div>';
+                            }
+                            html += '<div class="gls-match-code">' + snippetHtml + '</div>';
+                            if (item.contextAfter) {
+                                html += '<div class="gls-match-ctx">' + escapeHtml(item.contextAfter) + '</div>';
+                            }
+                            html += '</button>';
+                        }
+                        html += '</div>';
+                        html += '</div>';
+                    }
+                    body.innerHTML = html;
+                }
+
+                function executeGlobalLogSearch() {
+                    var input = document.getElementById('global-log-search-input');
+                    var statusBar = document.getElementById('gls-status-bar');
+                    var body = document.getElementById('gls-results-body');
+                    if (!input || !body) return;
+                    var q = (input.value || '').trim();
+                    if (!q) {
+                        if (statusBar) statusBar.innerHTML = '<span>Enter a search term to scan across all pipeline logs.</span>';
+                        return;
+                    }
+
+                    var seq = ++glsState.requestSeq;
+                    glsState.lastQuery = q;
+                    if (statusBar) {
+                        statusBar.innerHTML = '<span>Searching pipeline logs for <strong>' + escapeHtml(q) + '</strong>...</span>';
+                    }
+                    body.innerHTML = '<div class="gls-empty-state">Scanning stage &amp; step logs...</div>';
+
+                    var url = horizonBaseUrl + 'apiSearchLogs?q=' + encodeURIComponent(q) +
+                        '&regex=' + (glsState.regex ? 'true' : 'false') +
+                        '&caseSensitive=' + (glsState.caseSensitive ? 'true' : 'false') +
+                        '&maxMatches=200';
+                    if (glsState.scope === 'stage' && selectedStageId) {
+                        url += '&stageId=' + encodeURIComponent(selectedStageId);
+                    }
+
+                    fetch(url)
+                        .then(function(r) {
+                            return r.json().then(function(d) {
+                                return { ok: r.ok, status: r.status, data: d };
+                            });
+                        })
+                        .then(function(res) {
+                            if (seq !== glsState.requestSeq) return;
+                            if (!res.ok || (res.data && res.data.status === 'error')) {
+                                var errMsg = (res.data && res.data.message) ? res.data.message : ('Search request failed (HTTP ' + res.status + ')');
+                                if (statusBar) statusBar.innerHTML = '<span class="gls-error-text">' + escapeHtml(errMsg) + '</span>';
+                                body.innerHTML = '<div class="gls-empty-state gls-error-text">' + escapeHtml(errMsg) + '</div>';
+                                return;
+                            }
+                            renderGlobalLogSearchResults(res.data);
+                        })
+                        .catch(function(err) {
+                            if (seq !== glsState.requestSeq) return;
+                            var msg = (err && err.message) ? err.message : 'Unable to reach log search endpoint.';
+                            if (statusBar) statusBar.innerHTML = '<span class="gls-error-text">' + escapeHtml(msg) + '</span>';
+                            body.innerHTML = '<div class="gls-empty-state gls-error-text">' + escapeHtml(msg) + '</div>';
+                        });
+                }
+
+                window.openGlobalLogSearchModal = openGlobalLogSearchModal;
+                window.closeGlobalLogSearchModal = closeGlobalLogSearchModal;
+                window.executeGlobalLogSearch = executeGlobalLogSearch;
+                window.toggleHideSynthetic = toggleHideSynthetic;
+
                 (function bindPhase1DelegatedEvents() {
                     if (typeof document === 'undefined' || document.__horizonPhase1Bound) return;
                     document.__horizonPhase1Bound = true;
@@ -6180,6 +6642,83 @@
                     document.addEventListener('click', function(ev) {
                         var target = ev.target;
                         if (!target || !target.closest) return;
+
+                        if (target.getAttribute && target.getAttribute('data-phase2-backdrop') === 'close-log-search') {
+                            closeGlobalLogSearchModal();
+                            return;
+                        }
+
+                        var p2ActionEl = target.closest('[data-phase2-action]');
+                        if (p2ActionEl) {
+                            var p2Action = p2ActionEl.getAttribute('data-phase2-action');
+                            if (p2Action === 'open-log-search') {
+                                ev.stopPropagation();
+                                openGlobalLogSearchModal();
+                                return;
+                            }
+                            if (p2Action === 'close-log-search') {
+                                ev.stopPropagation();
+                                closeGlobalLogSearchModal();
+                                return;
+                            }
+                            if (p2Action === 'clear-log-search') {
+                                ev.stopPropagation();
+                                var inp = document.getElementById('global-log-search-input');
+                                if (inp) {
+                                    inp.value = '';
+                                    inp.focus();
+                                }
+                                p2ActionEl.style.display = 'none';
+                                return;
+                            }
+                            if (p2Action === 'toggle-gls-case') {
+                                ev.stopPropagation();
+                                glsState.caseSensitive = !glsState.caseSensitive;
+                                p2ActionEl.classList.toggle('active', glsState.caseSensitive);
+                                p2ActionEl.setAttribute('aria-pressed', glsState.caseSensitive ? 'true' : 'false');
+                                if (glsState.lastQuery) executeGlobalLogSearch();
+                                return;
+                            }
+                            if (p2Action === 'toggle-gls-regex') {
+                                ev.stopPropagation();
+                                glsState.regex = !glsState.regex;
+                                p2ActionEl.classList.toggle('active', glsState.regex);
+                                p2ActionEl.setAttribute('aria-pressed', glsState.regex ? 'true' : 'false');
+                                if (glsState.lastQuery) executeGlobalLogSearch();
+                                return;
+                            }
+                            if (p2Action === 'set-gls-scope') {
+                                ev.stopPropagation();
+                                var nextScope = p2ActionEl.getAttribute('data-scope') === 'stage' ? 'stage' : 'all';
+                                glsState.scope = nextScope;
+                                var btnAll = document.getElementById('gls-scope-all');
+                                var btnStg = document.getElementById('gls-scope-stage');
+                                if (btnAll) {
+                                    btnAll.classList.toggle('active', nextScope === 'all');
+                                    btnAll.setAttribute('aria-pressed', nextScope === 'all' ? 'true' : 'false');
+                                }
+                                if (btnStg) {
+                                    btnStg.classList.toggle('active', nextScope === 'stage');
+                                    btnStg.setAttribute('aria-pressed', nextScope === 'stage' ? 'true' : 'false');
+                                }
+                                if (glsState.lastQuery) executeGlobalLogSearch();
+                                return;
+                            }
+                            if (p2Action === 'run-log-search') {
+                                ev.stopPropagation();
+                                executeGlobalLogSearch();
+                                return;
+                            }
+                            if (p2Action === 'jump-log-match') {
+                                ev.stopPropagation();
+                                jumpToLogSearchMatch(
+                                    p2ActionEl.getAttribute('data-stage-id'),
+                                    p2ActionEl.getAttribute('data-step-id'),
+                                    p2ActionEl.getAttribute('data-line-num')
+                                );
+                                return;
+                            }
+                        }
 
                         var actionEl = target.closest('[data-phase1-action]');
                         if (actionEl) {
@@ -6219,6 +6758,129 @@
                         if (target.closest('[data-phase1-stop]')) {
                             ev.stopPropagation();
                         }
+
+                        var hEl = target.closest('[data-h-click], [data-h-stop]');
+                        if (hEl) {
+                            if (hEl.getAttribute('data-h-backdrop') === '1' && target !== hEl) {
+                                return;
+                            }
+                            if (hEl.getAttribute('data-h-stop') === '1') {
+                                ev.stopPropagation();
+                            }
+                            var hClick = hEl.getAttribute('data-h-click');
+                            if (hClick) {
+                                dispatchHorizonClick(hClick, hEl, ev);
+                            }
+                        }
+                    });
+
+                    function dispatchHorizonClick(action, el, ev) {
+                        var arg1 = el.getAttribute('data-h-arg');
+                        var arg2 = el.getAttribute('data-h-arg2');
+                        switch (action) {
+                            case 'closeAgentModal': closeAgentModal(); break;
+                            case 'closeArtifactPreviewModal': closeArtifactPreviewModal(); break;
+                            case 'closeArtifactsModal': closeArtifactsModal(); break;
+                            case 'closeInputApprovalModal': closeInputApprovalModal(); break;
+                            case 'closeParametersModal': closeParametersModal(); break;
+                            case 'closeReplayModal': closeReplayModal(); break;
+                            case 'closeShortcutsModal': closeShortcutsModal(); break;
+                            case 'closeTestsModal': closeTestsModal(); break;
+                            case 'collapseAllStepLogs': collapseAllStepLogs(); break;
+                            case 'copyCurrentDeepLink': copyCurrentDeepLink(arg1); break;
+                            case 'copyCurrentDeepLinkStep': copyCurrentDeepLink('step', arg1); break;
+                            case 'copyModalAgentName': copyModalAgentName(); break;
+                            case 'copyParameters': copyParameters(arg1); break;
+                            case 'copyPipelineJsonToClipboard': copyPipelineJsonToClipboard(); break;
+                            case 'copyRunMarkdownSummary': copyRunMarkdownSummary(); break;
+                            case 'copySingleParam': copySingleParam(parseInt(arg1, 10)); break;
+                            case 'copyStageCardLink': copyStageCardLink(arg1, arg2); break;
+                            case 'copyStepConsoleLog': copyStepConsoleLog(arg1); break;
+                            case 'copyTestStacktrace': copyTestStacktrace(parseInt(arg1, 10)); break;
+                            case 'dismissAutoJumpNotice': dismissAutoJumpNotice(); break;
+                            case 'exportPipelineCanvas': exportPipelineCanvas(arg1); break;
+                            case 'exportPipelineJson': exportPipelineJson(); break;
+                            case 'filterArtifactsByStage': filterArtifactsByStage(arg1); break;
+                            case 'filterArtifactsByStageAll': filterArtifactsByStage(null); break;
+                            case 'fitFlowToScreen': fitFlowToScreen(); break;
+                            case 'handleLineGutterClick': handleLineGutterClick(ev, arg1, parseInt(arg2, 10)); break;
+                            case 'handleMenuAbort': handleMenuAbort(); break;
+                            case 'handleMenuRebuild': handleMenuRebuild(); break;
+                            case 'handleMenuReplay': handleMenuReplay(); break;
+                            case 'jumpToFailure': jumpToFailure(arg1, arg2 || null); break;
+                            case 'jumpToReplayLine': jumpToReplayLine(parseInt(arg1, 10)); break;
+                            case 'navigateBuild': navigateBuild(arg1); break;
+                            case 'openAgentModal': openAgentModal(arg1, arg2); break;
+                            case 'openAgentModalAll': openAgentModal(null, 'ALL'); break;
+                            case 'openAgentModalByName': openAgentModal(null, arg1); break;
+                            case 'openAgentModalForCurrentStage': openAgentModalForCurrentStage(); break;
+                            case 'openArtifactPreview': openArtifactPreview(arg1, arg2); break;
+                            case 'openArtifactsModal': openArtifactsModal(arg1); break;
+                            case 'openArtifactsModalAll': openArtifactsModal(null); break;
+                            case 'openArtifactsModalSelected': openArtifactsModal(selectedStageId); break;
+                            case 'openInputApprovalModal': openInputApprovalModal(parseInt(arg1 || '0', 10)); break;
+                            case 'openParametersModal': openParametersModal(); break;
+                            case 'openShortcutsModal': openShortcutsModal(); break;
+                            case 'openTestsModal': openTestsModal(); break;
+                            case 'renderAgentModalContentAll': renderAgentModalContent(null, 'ALL'); break;
+                            case 'renderAgentModalContentByName': renderAgentModalContent(null, arg1); break;
+                            case 'resetPipelineViewToStart': resetPipelineViewToStart(); break;
+                            case 'resetZoom': resetZoom(); break;
+                            case 'scrollStepTerminalEdge': scrollStepTerminalEdge(arg1, arg2); break;
+                            case 'selectFailureIndex': selectFailureIndex(parseInt(arg1, 10)); break;
+                            case 'selectStage': selectStage(arg1); break;
+                            case 'selectStageFromAgentModal': selectStageFromAgentModal(arg1); break;
+                            case 'selectStageFromPicker': selectStageFromPicker(arg1); break;
+                            case 'setArtifactViewMode': setArtifactViewMode(arg1); break;
+                            case 'setDensity': setDensity(arg1); break;
+                            case 'setLayoutMode': setLayoutMode(arg1); break;
+                            case 'setStepQuickFilter': setStepQuickFilter(arg1); break;
+                            case 'setTestsFilter': setTestsFilter(arg1); break;
+                            case 'stageSearchMatch': stageSearchMatch(parseInt(arg1, 10)); break;
+                            case 'submitModalInputAbort': submitModalInputAbort(); break;
+                            case 'submitModalInputProceed': submitModalInputProceed(); break;
+                            case 'submitReplayRun': submitReplayRun(); break;
+                            case 'toggleAgentCardStages': toggleAgentCardStages(parseInt(arg1, 10)); break;
+                            case 'toggleAllAgentOverviewCards': toggleAllAgentOverviewCards(arg1 === 'true'); break;
+                            case 'toggleAllClosureGroups': toggleAllClosureGroups(); break;
+                            case 'toggleCanvasGrid': toggleCanvasGrid(); break;
+                            case 'toggleExpandAllTree': toggleExpandAllTree(arg1 === 'true'); break;
+                            case 'toggleExportMenu': toggleExportMenu(ev); break;
+                            case 'toggleFolder': toggleFolder(arg1); break;
+                            case 'toggleGraphMinimized': toggleGraphMinimized(); break;
+                            case 'toggleParallelStack': window.toggleParallelStack(el, ev); break;
+                            case 'togglePipelineActionsDropdown': togglePipelineActionsDropdown(ev); break;
+                            case 'toggleScreenMode': toggleScreenMode(); break;
+                            case 'toggleStageActionsMenu': toggleStageActionsMenu(ev); break;
+                            case 'toggleStagePicker': toggleStagePicker(ev); break;
+                            case 'toggleStepAccordion': toggleStepAccordion(arg1); break;
+                            case 'toggleStepFollow': toggleStepFollow(); break;
+                            case 'toggleStepLiveTail': toggleStepLiveTail(arg1); break;
+                            case 'toggleStepTallView': toggleStepTallView(arg1); break;
+                            case 'toggleStepWordWrap': toggleStepWordWrap(arg1); break;
+                            case 'toggleTestCaseDetails': toggleTestCaseDetails(parseInt(arg1, 10)); break;
+                            case 'triggerAbortRun': triggerAbortRun(); break;
+                            case 'triggerQuickInputAbort': triggerQuickInputAbort(parseInt(arg1 || '0', 10)); break;
+                            case 'triggerQuickInputProceed': triggerQuickInputProceed(parseInt(arg1 || '0', 10)); break;
+                            case 'triggerRestartSelectedStage': triggerRestartSelectedStage(); break;
+                            case 'triggerRestartStage': triggerRestartStage(arg1); break;
+                            case 'triggerRestartStageFromMenu': triggerRestartStageFromMenu(arg1); break;
+                            case 'validateReplayScript': validateReplayScript(arg1 === 'true'); break;
+                            case 'zoomIn': zoomIn(); break;
+                            case 'zoomOut': zoomOut(); break;
+                        }
+                    }
+
+                    document.addEventListener('change', function(ev) {
+                        var target = ev.target;
+                        if (!target || !target.getAttribute) return;
+                        if (target.getAttribute('data-phase2-change') === 'toggle-hide-synthetic') {
+                            toggleHideSynthetic(target.checked);
+                            return;
+                        }
+                        if (target.getAttribute('data-h-change') === 'toggleHideSkipped') {
+                            toggleHideSkipped(target.checked);
+                        }
                     });
 
                     document.addEventListener('input', function(ev) {
@@ -6226,6 +6888,63 @@
                         if (!target || !target.getAttribute) return;
                         if (target.getAttribute('data-phase1-input') === 'fanout-search') {
                             window.onParallelFanoutSearch(target.getAttribute('data-stack-id'), target.value);
+                            return;
+                        }
+                        if (target.id === 'global-log-search-input') {
+                            var clr = document.getElementById('gls-clear-btn');
+                            if (clr) clr.style.display = target.value ? '' : 'none';
+                            return;
+                        }
+                        var hInp = target.getAttribute('data-h-input');
+                        if (hInp === 'filterStageLogs') filterStageLogs(target.value);
+                        else if (hInp === 'filterStagePickerItems') filterStagePickerItems(target.value);
+                        else if (hInp === 'onReplayEditorInput') onReplayEditorInput();
+                        else if (hInp === 'renderTestsModalList') renderTestsModalList();
+                        else if (hInp === 'filterSingleStepLog') filterSingleStepLog(target.getAttribute('data-h-arg'), target.value);
+                    });
+
+                    document.addEventListener('keyup', function(ev) {
+                        var target = ev.target;
+                        if (!target || !target.getAttribute) return;
+                        var hKeyup = target.getAttribute('data-h-keyup');
+                        if (hKeyup === 'filterArtifacts') filterArtifacts();
+                        else if (hKeyup === 'filterBuildParameters') filterBuildParameters();
+                    });
+
+                    document.addEventListener('keydown', function(ev) {
+                        if ((ev.ctrlKey || ev.metaKey) && ev.shiftKey && (ev.key === 'F' || ev.key === 'f')) {
+                            ev.preventDefault();
+                            openGlobalLogSearchModal();
+                            return;
+                        }
+                        var target = ev.target;
+                        if (target && target.id === 'global-log-search-input' && ev.key === 'Enter') {
+                            ev.preventDefault();
+                            executeGlobalLogSearch();
+                            return;
+                        }
+                        if (!target || !target.closest) return;
+                        var keyEl = target.closest('[data-h-key], [data-h-enter-click]');
+                        if (!keyEl) return;
+                        var hKey = keyEl.getAttribute('data-h-key');
+                        if (hKey) {
+                            var kArg = keyEl.getAttribute('data-h-arg');
+                            if (hKey === 'handleStagePickerKey') handleStagePickerKey(ev);
+                            else if (hKey === 'handleStageSearchKey') handleStageSearchKey(ev);
+                            else if (hKey === 'handleStageKeyNav') handleStageKeyNav(ev, kArg);
+                            else if (hKey === 'handleStagePickerItemKey') handleStagePickerItemKey(ev, kArg);
+                            else if (hKey === 'handleStepRowKey') handleStepRowKey(ev, kArg);
+                            return;
+                        }
+                        if (keyEl.getAttribute('data-h-enter-click') === '1' && (ev.key === 'Enter' || ev.key === ' ')) {
+                            ev.preventDefault();
+                            if (keyEl.getAttribute('data-h-stop') === '1') {
+                                ev.stopPropagation();
+                            }
+                            var clickAction = keyEl.getAttribute('data-h-click');
+                            if (clickAction) {
+                                dispatchHorizonClick(clickAction, keyEl, ev);
+                            }
                         }
                     });
                 })();
@@ -6585,7 +7304,7 @@
                 function formatLogUrls(escapedText) {
                     var urlRegex = /(https?:\/\/[^\s"'<>]+)/g;
                     return escapedText.replace(urlRegex, function(url) {
-                        return '<a href="' + url + '" target="_blank" rel="noopener noreferrer" class="log-inline-link" onclick="event.stopPropagation();">' + url + '</a>';
+                        return '<a href="' + url + '" target="_blank" rel="noopener noreferrer" class="log-inline-link" data-h-stop="1">' + url + '</a>';
                     });
                 }
 
@@ -6959,7 +7678,7 @@
 
                         html.push(
                             '<div class="log-line' + extraClasses + '" id="log-line-' + stepId + '-' + lineNum + '" data-step="' + stepId + '" data-line="' + lineNum + '">' +
-                            '<span class="log-line-gutter" onclick="handleLineGutterClick(event, \'' + stepId + '\', ' + lineNum + ')" title="Click to share line #' + lineNum + ' (Shift+click for range)">' +
+                            '<span class="log-line-gutter" data-h-click="handleLineGutterClick" data-h-arg="' + escapeHtml(stepId) + '" data-h-arg2="' + lineNum + '" title="Click to share line #' + lineNum + ' (Shift+click for range)">' +
                             '<span class="log-line-num">' + lineNum + '</span>' +
                             '</span>' +
                             '<span class="log-line-text">' + formattedText + '</span>' +
@@ -8154,7 +8873,7 @@
                         var isAct = (st.id === selectedStageId);
                         var durStr = st.durationMillis ? formatStepDuration(st.durationMillis) : '';
 
-                        html += '<div class="stage-picker-item' + (isAct ? ' active' : '') + '" role="option" aria-selected="' + (isAct ? 'true' : 'false') + '" tabindex="0" onclick="selectStageFromPicker(\'' + st.id + '\')" onkeydown="handleStagePickerItemKey(event, \'' + st.id + '\')">';
+                        html += '<div class="stage-picker-item' + (isAct ? ' active' : '') + '" role="option" aria-selected="' + (isAct ? 'true' : 'false') + '" tabindex="0" data-h-click="selectStageFromPicker" data-h-arg="' + escapeHtml(st.id) + '" data-h-key="handleStagePickerItemKey" data-h-arg="' + escapeHtml(st.id) + '">';
                         html += '<div class="stage-picker-item-left">';
                         html += '<span class="stage-picker-dot ' + dotCls + '" aria-hidden="true"></span>';
                         html += '<span class="stage-picker-name" title="' + escapeHtml(st.name) + '">' + escapeHtml(middleEllipsis(st.name, 42)) + '</span>';
@@ -8590,7 +9309,7 @@
                                 ? ' title="Restart pipeline from actively selected stage: ' + escapeHtml(sName) + '"'
                                 : ' title="Restart pipeline from stage: ' + escapeHtml(sName) + '"';
 
-                            stageHtml += '<button type="button" class="restart-stage-menu-item' + activeClass + '" role="menuitem"' + ariaAttr + titleAttr + ' onclick="triggerRestartStageFromMenu(\'' + escapedSName + '\')">';
+                            stageHtml += '<button type="button" class="restart-stage-menu-item' + activeClass + '" role="menuitem"' + ariaAttr + titleAttr + ' data-h-click="triggerRestartStageFromMenu" data-h-arg="' + escapeHtml(sName) + '">';
                             stageHtml += '<span class="restart-stage-icon-wrap" aria-hidden="true">';
                             stageHtml += '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 4v6h6"/><path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10"/></svg>';
                             stageHtml += '</span>';
@@ -8703,18 +9422,18 @@
                     html += '</div>';
                     html += '<div class="pending-input-actions">';
                     if (hasParams) {
-                        html += '<button type="button" class="btn-input-proceed" onclick="openInputApprovalModal(0)">';
+                        html += '<button type="button" class="btn-input-proceed" data-h-click="openInputApprovalModal" data-h-arg="0">';
                         html += '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/></svg> ';
                         html += 'Configure &amp; ' + escapeHtml(okLabel);
                         html += '</button>';
                     } else {
-                        html += '<button type="button" class="btn-input-proceed" onclick="triggerQuickInputProceed(0)">';
+                        html += '<button type="button" class="btn-input-proceed" data-h-click="triggerQuickInputProceed" data-h-arg="0">';
                         html += '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="20 6 9 17 4 12"/></svg> ';
                         html += escapeHtml(okLabel);
                         html += '</button>';
-                        html += '<button type="button" class="btn-modal-cancel" style="padding:0.42rem 0.75rem; font-size:0.78rem;" onclick="openInputApprovalModal(0)">Details...</button>';
+                        html += '<button type="button" class="btn-modal-cancel" style="padding:0.42rem 0.75rem; font-size:0.78rem;" data-h-click="openInputApprovalModal" data-h-arg="0">Details...</button>';
                     }
-                    html += '<button type="button" class="btn-input-abort" onclick="triggerQuickInputAbort(0)">';
+                    html += '<button type="button" class="btn-input-abort" data-h-click="triggerQuickInputAbort" data-h-arg="0">';
                     html += '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg> ';
                     html += 'Abort';
                     html += '</button>';
@@ -8744,7 +9463,7 @@
                         html += '<div style="display:flex; gap:0.4rem; margin-bottom:0.85rem; flex-wrap:wrap;">';
                         for (var k = 0; k < graphData.pendingInputs.length; k++) {
                             var activeCls = (k === currentActiveInputIndex) ? ' active' : '';
-                            html += '<button type="button" class="tests-filter-tab' + activeCls + '" onclick="openInputApprovalModal(' + k + ')">Input #' + (k + 1) + ' (' + escapeHtml(graphData.pendingInputs[k].id) + ')</button>';
+                            html += '<button type="button" class="tests-filter-tab' + activeCls + '" data-h-click="openInputApprovalModal" data-h-arg="' + k + '">Input #' + (k + 1) + ' (' + escapeHtml(graphData.pendingInputs[k].id) + ')</button>';
                         }
                         html += '</div>';
                     }
@@ -8996,7 +9715,7 @@
                         }
                         html += '</div>';
                         html += '<div class="param-card-actions">';
-                        html += '<button type="button" class="param-copy-btn" onclick="copySingleParam(' + i + ')" title="Copy parameter value" aria-label="Copy parameter ' + escapeHtml(p.name || '') + '">';
+                        html += '<button type="button" class="param-copy-btn" data-h-click="copySingleParam" data-h-arg="' + i + '" title="Copy parameter value" aria-label="Copy parameter ' + escapeHtml(p.name || '') + '">';
                         html += '<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg> Copy';
                         html += '</button>';
                         html += '</div>';
@@ -9184,7 +9903,7 @@
                         var ageBadge = (tc.age && tc.age > 1) ? ('<span class="stage-banner-badge stage-badge-optional" title="Failing for ' + tc.age + ' consecutive builds">Age: ' + tc.age + '</span>') : '';
 
                         html += '<div class="test-case-card' + autoExpand + '" id="test-case-card-' + idx + '">';
-                        html += '<div class="test-case-header" onclick="toggleTestCaseDetails(' + idx + ')">';
+                        html += '<div class="test-case-header" data-h-click="toggleTestCaseDetails" data-h-arg="' + idx + '">';
                         html += '<span class="horizon-badge ' + badgeCls + '" style="font-size:0.65rem; padding:2px 7px;">' + escapeHtml(st) + '</span>';
                         html += '<span class="test-case-name" title="' + escapeHtml(tc.name || '') + '">' + escapeHtml(tc.name || 'Test') + '</span>';
                         if (tc.className) {
@@ -9198,7 +9917,7 @@
                             html += '<div class="test-case-details">';
                             html += '<div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:0.4rem;">';
                             html += '<span style="font-size:0.7rem; font-weight:700; text-transform:uppercase; color:#f87171;">Failure Details &amp; Stacktrace</span>';
-                            html += '<button type="button" class="inline-log-btn" onclick="event.stopPropagation(); copyTestStacktrace(' + idx + ')">Copy Stacktrace</button>';
+                            html += '<button type="button" class="inline-log-btn" data-h-click="copyTestStacktrace" data-h-arg="' + idx + '" data-h-stop="1">Copy Stacktrace</button>';
                             html += '</div>';
                             if (tc.errorDetails) {
                                 html += '<div class="test-error-msg">' + escapeHtml(tc.errorDetails) + '</div>';
@@ -9286,7 +10005,7 @@
                         var isErr = (replayErrorLine && replayErrorLine === i);
                         var cls = isErr ? 'gutter-line has-error' : 'gutter-line';
                         var title = isErr ? ('Syntax error on line ' + i) : ('Line ' + i);
-                        html += '<span class="' + cls + '" data-line="' + i + '" title="' + title + '" onclick="jumpToReplayLine(' + i + ')">' + i + '</span>';
+                        html += '<span class="' + cls + '" data-line="' + i + '" title="' + title + '" data-h-click="jumpToReplayLine" data-h-arg="' + i + '">' + i + '</span>';
                     }
                     gutter.innerHTML = html;
                     gutter.scrollTop = editor.scrollTop;
@@ -9500,7 +10219,7 @@
                                 banner.className = 'replay-validation-banner invalid';
                                 var actionHtml = '';
                                 if (data.line) {
-                                    actionHtml = '<button type="button" class="replay-jump-btn" onclick="jumpToReplayLine(' + data.line + ')"><svg aria-hidden="true" width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="9 18 15 12 9 6"/></svg>Jump to Line ' + data.line + '</button>';
+                                    actionHtml = '<button type="button" class="replay-jump-btn" data-h-click="jumpToReplayLine" data-h-arg="' + data.line + '"><svg aria-hidden="true" width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="9 18 15 12 9 6"/></svg>Jump to Line ' + data.line + '</button>';
                                 }
                                 banner.innerHTML = '<svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="flex-shrink:0; margin-top:2px;"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg><div style="min-width:0; flex:1;"><strong>' + (lineInfo ? ('Syntax Error on ' + lineInfo + ':') : 'Syntax Error:') + '</strong> <span style="word-break:break-word;">' + escapeHtml(errDetail) + '</span>' + actionHtml + '</div>';
                                 banner.style.display = 'flex';
@@ -9671,6 +10390,14 @@
                             closeExportMenu();
                             var btn = document.getElementById('btn-graph-export');
                             if (btn) btn.focus();
+                            return;
+                        }
+                    }
+                    var glsModal = document.getElementById('global-log-search-modal');
+                    if (glsModal && glsModal.classList.contains('active')) {
+                        if (e.key === 'Escape') {
+                            e.preventDefault();
+                            closeGlobalLogSearchModal();
                             return;
                         }
                     }

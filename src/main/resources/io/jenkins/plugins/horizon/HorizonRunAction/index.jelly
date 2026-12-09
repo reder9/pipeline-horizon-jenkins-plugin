@@ -3,51 +3,6 @@
     <l:layout title="Pipeline Horizon - ${it.run.fullDisplayName}">
         <l:header>
             <link rel="stylesheet" href="${resURL}/plugin/pipeline-horizon/css/horizon-run.css" />
-            <script>
-                (function() {
-                    // Defensive guard for Jenkins Core dialog hash lookup bug (app.js dialogs_init)
-                    // Jenkins core app.js executes: document.querySelector(".dialog-" + window.location.hash.substring(1) + "-hash")
-                    // If the hash contains '=' or '&amp;', unescaped CSS class selectors throw a fatal SyntaxError.
-                    try {
-                        if (typeof Document !== 'undefined' &amp;&amp; Document.prototype.querySelector &amp;&amp; !Document.prototype.querySelector.__horizon_shimmed) {
-                            var origQS = Document.prototype.querySelector;
-                            var origQSA = Document.prototype.querySelectorAll;
-                            var shimmedQS = function(selector) {
-                                try {
-                                    return origQS.apply(this, arguments);
-                                } catch (err) {
-                                    if (typeof selector === 'string' &amp;&amp; selector.indexOf('.dialog-') === 0 &amp;&amp; selector.indexOf('-hash') !== -1) {
-                                        return null;
-                                    }
-                                    throw err;
-                                }
-                            };
-                            shimmedQS.__horizon_shimmed = true;
-                            Document.prototype.querySelector = shimmedQS;
-
-                            var shimmedQSA = function(selector) {
-                                try {
-                                    return origQSA.apply(this, arguments);
-                                } catch (err) {
-                                    if (typeof selector === 'string' &amp;&amp; selector.indexOf('.dialog-') === 0 &amp;&amp; selector.indexOf('-hash') !== -1) {
-                                        return [];
-                                    }
-                                    throw err;
-                                }
-                            };
-                            shimmedQSA.__horizon_shimmed = true;
-                            Document.prototype.querySelectorAll = shimmedQSA;
-                        }
-                        if (typeof window !== 'undefined' &amp;&amp; typeof window.fetch === 'function') {
-                            var preloadRunBase = "${rootURL}/${it.run.url}";
-                            if (preloadRunBase.charAt(preloadRunBase.length - 1) !== '/') preloadRunBase += '/';
-                            window._horizonInitialCanvasPromise = window.fetch(preloadRunBase + 'horizon/apiGraph?view=canvas')
-                                .then(function(r) { return r.ok ? r.json() : null; })
-                                .catch(function() { return null; });
-                        }
-                    } catch(e) {}
-                })();
-            </script>
         </l:header>
         <l:side-panel>
             <st:include page="sidepanel.jelly" it="${it.run}" />
@@ -67,81 +22,9 @@
                  data-pref-density="${it.userProperty != null ? it.userProperty.defaultDensity : 'comfort'}"
                  data-pref-hide-skipped="${it.userProperty != null ? it.userProperty.defaultHideSkipped : false}"
                  data-pref-auto-copy="${it.userProperty != null ? it.userProperty.autoCopyLineLink : false}">
-                <script>
-                    (function() {
-                        try {
-                            if (typeof Document !== 'undefined' &amp;&amp; Document.prototype.querySelector &amp;&amp; !Document.prototype.querySelector.__horizon_shimmed) {
-                                var origQS = Document.prototype.querySelector;
-                                var origQSA = Document.prototype.querySelectorAll;
-                                var shimmedQS = function(selector) {
-                                    try {
-                                        return origQS.apply(this, arguments);
-                                    } catch (err) {
-                                        if (typeof selector === 'string' &amp;&amp; selector.indexOf('.dialog-') === 0 &amp;&amp; selector.indexOf('-hash') !== -1) {
-                                            return null;
-                                        }
-                                        throw err;
-                                    }
-                                };
-                                shimmedQS.__horizon_shimmed = true;
-                                Document.prototype.querySelector = shimmedQS;
-
-                                var shimmedQSA = function(selector) {
-                                    try {
-                                        return origQSA.apply(this, arguments);
-                                    } catch (err) {
-                                        if (typeof selector === 'string' &amp;&amp; selector.indexOf('.dialog-') === 0 &amp;&amp; selector.indexOf('-hash') !== -1) {
-                                            return [];
-                                        }
-                                        throw err;
-                                    }
-                                };
-                                shimmedQSA.__horizon_shimmed = true;
-                                Document.prototype.querySelectorAll = shimmedQSA;
-                            }
-                        } catch(e) {}
-                        try {
-                            var app = document.getElementById('horizon-run-app');
-                            var pref = (app ? app.getAttribute('data-pref-theme') : null) || 'auto';
-                            var isDark = false;
-                            if (pref === 'dark') {
-                                isDark = true;
-                            } else if (pref === 'light') {
-                                isDark = false;
-                            } else {
-                                var html = document.documentElement;
-                                var body = document.body;
-                                var th = (html ? html.getAttribute('data-theme') : '') || (body ? body.getAttribute('data-theme') : '') || '';
-                                var tm = document.getElementById('theme-manager-theme');
-                                if (tm &amp;&amp; tm.textContent) {
-                                    try {
-                                        var parsed = JSON.parse(tm.textContent);
-                                        if (parsed.id === 'dark') isDark = true;
-                                        else if (parsed.id === 'light') isDark = false;
-                                    } catch(e) {}
-                                }
-                                if (th.indexOf('dark') !== -1) {
-                                    isDark = true;
-                                } else if (!th &amp;&amp; window.matchMedia &amp;&amp; window.matchMedia('(prefers-color-scheme: dark)').matches) {
-                                    isDark = true;
-                                }
-                            }
-                            var app = document.getElementById('horizon-run-app');
-                            if (app) {
-                                if (isDark) {
-                                    app.classList.add('theme-dark');
-                                    app.classList.remove('theme-light');
-                                } else {
-                                    app.classList.add('theme-light');
-                                    app.classList.remove('theme-dark');
-                                }
-                            }
-                        } catch(e) {}
-                    })();
-                </script>
 
                 <!-- Floating exit button permanently available in Fullscreen Canvas mode -->
-                <button id="btn-fullscreen-exit-floating" class="fullscreen-exit-floating-btn" onclick="toggleScreenMode()" title="Exit Fullscreen Canvas (Esc)" aria-label="Exit Fullscreen Canvas">
+                <button id="btn-fullscreen-exit-floating" class="fullscreen-exit-floating-btn" data-h-click="toggleScreenMode" title="Exit Fullscreen Canvas (Esc)" aria-label="Exit Fullscreen Canvas">
                     <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
                     <span>Exit Fullscreen</span>
                 </button>
@@ -169,10 +52,10 @@
                             <div class="horizon-title-headline">
                                 <h1 class="horizon-title" id="run-title">Build #${it.run.number}</h1>
                                 <div id="run-nav-group" class="run-nav-group" role="group" aria-label="Navigate runs" style="display:none;">
-                                    <button id="btn-prev" class="run-nav-btn" onclick="navigateBuild('prev')" title="Previous run" aria-label="Previous run">
+                                    <button id="btn-prev" class="run-nav-btn" data-h-click="navigateBuild" data-h-arg="prev" title="Previous run" aria-label="Previous run">
                                         <svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"/></svg>
                                     </button>
-                                    <button id="btn-next" class="run-nav-btn" onclick="navigateBuild('next')" title="Next run" aria-label="Next run">
+                                    <button id="btn-next" class="run-nav-btn" data-h-click="navigateBuild" data-h-arg="next" title="Next run" aria-label="Next run">
                                         <svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"/></svg>
                                     </button>
                                 </div>
@@ -183,18 +66,18 @@
                         <div class="horizon-nav-btns">
                             <!-- Consolidated Pipeline Run Actions Dropdown -->
                             <div class="horizon-action-group" role="group" aria-label="Pipeline lifecycle actions">
-                                <button id="btn-abort-run" class="horizon-btn horizon-btn-danger-action" onclick="triggerAbortRun()" style="display:none;" title="Stop / cancel this running build" aria-label="Stop running build">
+                                <button id="btn-abort-run" class="horizon-btn horizon-btn-danger-action" data-h-click="triggerAbortRun" style="display:none;" title="Stop / cancel this running build" aria-label="Stop running build">
                                     <svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" fill="currentColor" style="vertical-align:-1px;"><rect x="6" y="6" width="12" height="12" rx="2"/></svg>
                                     <span>Stop Build</span>
                                 </button>
                                 <div id="pipeline-actions-dropdown-wrap" class="horizon-dropdown-wrap" style="display:none;">
-                                    <button id="btn-pipeline-actions" class="horizon-btn horizon-btn-primary-action" onclick="togglePipelineActionsDropdown(event)" title="Pipeline execution actions (Rebuild, Replay, Restart from Stage)" aria-haspopup="true" aria-expanded="false" aria-label="Pipeline execution actions">
+                                    <button id="btn-pipeline-actions" class="horizon-btn horizon-btn-primary-action" data-h-click="togglePipelineActionsDropdown" title="Pipeline execution actions (Rebuild, Replay, Restart from Stage)" aria-haspopup="true" aria-expanded="false" aria-label="Pipeline execution actions">
                                         <svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-1px;"><path d="M21.5 2v6h-6M21.34 15.57a10 10 0 1 1-.57-8.38l5.67-5.67"/></svg>
                                         <span>Run Actions</span> &#9662;
                                     </button>
                                     <div id="pipeline-actions-menu" class="horizon-dropdown-menu pipeline-actions-dropdown" role="menu" aria-label="Pipeline execution actions">
                                         <!-- Stop Build Action inside menu -->
-                                        <button class="horizon-dropdown-item action-item" id="menu-item-abort" role="menuitem" onclick="handleMenuAbort()" style="display:none;" title="Stop / abort this running build">
+                                        <button class="horizon-dropdown-item action-item" id="menu-item-abort" role="menuitem" data-h-click="handleMenuAbort" style="display:none;" title="Stop / abort this running build">
                                             <span class="dropdown-item-icon icon-abort" aria-hidden="true">
                                                 <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="6" width="12" height="12" rx="2"/></svg>
                                             </span>
@@ -205,7 +88,7 @@
                                         </button>
 
                                         <!-- Rebuild Action -->
-                                        <button class="horizon-dropdown-item action-item" id="menu-item-rebuild" role="menuitem" onclick="handleMenuRebuild()" style="display:none;" title="Rebuild this run with the same parameters">
+                                        <button class="horizon-dropdown-item action-item" id="menu-item-rebuild" role="menuitem" data-h-click="handleMenuRebuild" style="display:none;" title="Rebuild this run with the same parameters">
                                             <span class="dropdown-item-icon icon-rebuild" aria-hidden="true">
                                                 <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21.5 2v6h-6M21.34 15.57a10 10 0 1 1-.57-8.38l5.67-5.67"/></svg>
                                             </span>
@@ -216,7 +99,7 @@
                                         </button>
 
                                         <!-- Replay Action -->
-                                        <button class="horizon-dropdown-item action-item" id="menu-item-replay" role="menuitem" onclick="handleMenuReplay()" style="display:none;" title="Inspect or modify Jenkinsfile pipeline script">
+                                        <button class="horizon-dropdown-item action-item" id="menu-item-replay" role="menuitem" data-h-click="handleMenuReplay" style="display:none;" title="Inspect or modify Jenkinsfile pipeline script">
                                             <span class="dropdown-item-icon icon-replay" aria-hidden="true">
                                                 <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><polygon points="5 3 19 12 5 21 5 3"/></svg>
                                             </span>
@@ -227,7 +110,7 @@
                                         </button>
 
                                         <!-- View Parameters Action -->
-                                        <button class="horizon-dropdown-item action-item" id="menu-item-params" role="menuitem" onclick="openParametersModal()" style="display:none;" title="View build parameters">
+                                        <button class="horizon-dropdown-item action-item" id="menu-item-params" role="menuitem" data-h-click="openParametersModal" style="display:none;" title="View build parameters">
                                             <span class="dropdown-item-icon icon-params" aria-hidden="true">
                                                 <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/><line x1="1" y1="14" x2="7" y2="14"/><line x1="9" y1="8" x2="15" y2="8"/><line x1="17" y1="16" x2="23" y2="16"/></svg>
                                             </span>
@@ -257,13 +140,18 @@
 
                             <!-- Compact Utility Controls -->
                             <div class="horizon-utility-group" role="toolbar" aria-label="View and tools">
-                                <button id="btn-shortcuts" class="horizon-btn" onclick="openShortcutsModal()" title="Keyboard Shortcuts (?) [Press ?]" aria-label="Keyboard Shortcuts">
+                                <button id="btn-global-log-search" type="button" class="horizon-btn horizon-btn-search-logs" data-phase2-action="open-log-search" title="Search across all stage and step logs (Ctrl+Shift+F)" aria-label="Search across all pipeline logs">
+                                    <svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-1px;"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+                                    <span>Search Logs</span>
+                                    <kbd class="hdr-shortcut-kbd">Ctrl+Shift+F</kbd>
+                                </button>
+                                <button id="btn-shortcuts" class="horizon-btn" data-h-click="openShortcutsModal" title="Keyboard Shortcuts (?) [Press ?]" aria-label="Keyboard Shortcuts">
                                     <kbd class="hdr-shortcut-kbd">?</kbd> Shortcuts
                                 </button>
-                                <button id="btn-share-markdown" class="horizon-btn" onclick="copyRunMarkdownSummary()" title="Copy formatted Markdown summary for Slack / Jira / GitHub" aria-label="Copy formatted Markdown summary">
+                                <button id="btn-share-markdown" class="horizon-btn" data-h-click="copyRunMarkdownSummary" title="Copy formatted Markdown summary for Slack / Jira / GitHub" aria-label="Copy formatted Markdown summary">
                                     <svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-1px;"><path d="M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8"/><polyline points="16 6 12 2 8 6"/><line x1="12" y1="2" x2="12" y2="15"/></svg> Share
                                 </button>
-                                <button id="btn-screen-mode" class="horizon-btn" onclick="toggleScreenMode()" title="Toggle Fullscreen Canvas or Embedded Jenkins view" aria-label="Toggle Fullscreen Canvas or Embedded Jenkins view">
+                                <button id="btn-screen-mode" class="horizon-btn" data-h-click="toggleScreenMode" title="Toggle Fullscreen Canvas or Embedded Jenkins view" aria-label="Toggle Fullscreen Canvas or Embedded Jenkins view">
                                     <svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-1px;"><rect x="4" y="4" width="16" height="16" rx="2"/><path d="M9 4v16"/><path d="M15 4v16"/></svg> Embedded
                                 </button>
                                 <a href="${runBase}console" class="horizon-btn" target="_blank" title="Open Jenkins raw console log in new tab" aria-label="Open Jenkins raw console log in new tab">
@@ -294,19 +182,19 @@
                             <span class="meta-label">Triggered By</span>
                             <span class="meta-value" id="meta-cause">--</span>
                         </div>
-                        <div class="meta-item" id="meta-agents-item" style="cursor:pointer;" role="button" tabindex="0" aria-label="View all agents used in this build" onclick="openAgentModal(null, 'ALL')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();openAgentModal(null, 'ALL');}" title="Click to view all agents used in this build">
+                        <div class="meta-item" id="meta-agents-item" style="cursor:pointer;" role="button" tabindex="0" aria-label="View all agents used in this build" data-h-click="openAgentModalAll" data-h-enter-click="1" title="Click to view all agents used in this build">
                             <span class="meta-label">Agents Used</span>
                             <span class="meta-value" id="meta-agents">--</span>
                         </div>
-                        <div class="meta-item" id="meta-params-item" style="cursor:pointer;" role="button" tabindex="0" aria-label="View build parameters in modal" onclick="openParametersModal()" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();openParametersModal();}" title="Click to inspect build parameters">
+                        <div class="meta-item" id="meta-params-item" style="cursor:pointer;" role="button" tabindex="0" aria-label="View build parameters in modal" data-h-click="openParametersModal" data-h-enter-click="1" title="Click to inspect build parameters">
                             <span class="meta-label">Parameters</span>
                             <span class="meta-value" id="meta-params">--</span>
                         </div>
-                        <div class="meta-item" id="meta-tests-item" style="cursor:pointer;" role="button" tabindex="0" aria-label="View test results in modal" onclick="openTestsModal()" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();openTestsModal();}" title="Click to inspect test case results and failure stacktraces">
+                        <div class="meta-item" id="meta-tests-item" style="cursor:pointer;" role="button" tabindex="0" aria-label="View test results in modal" data-h-click="openTestsModal" data-h-enter-click="1" title="Click to inspect test case results and failure stacktraces">
                             <span class="meta-label">Tests</span>
                             <span class="meta-value" id="meta-tests">--</span>
                         </div>
-                        <div class="meta-item" id="meta-artifacts-item" style="cursor:pointer;" role="button" tabindex="0" aria-label="View archived artifacts in modal" onclick="openArtifactsModal(null)" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();openArtifactsModal(null);}" title="Click to view archived artifacts in modal">
+                        <div class="meta-item" id="meta-artifacts-item" style="cursor:pointer;" role="button" tabindex="0" aria-label="View archived artifacts in modal" data-h-click="openArtifactsModalAll" data-h-enter-click="1" title="Click to view archived artifacts in modal">
                             <span class="meta-label">Artifacts</span>
                             <span class="meta-value" id="meta-artifacts">--</span>
                         </div>
@@ -332,31 +220,36 @@
                         </div>
                         <div class="graph-controls">
                             <div class="ctrl-group" role="toolbar" aria-label="Layout mode">
-                                <button id="ctrl-layout-scroll" class="ctrl-btn active" role="button" aria-pressed="true" aria-label="Horizontal flow layout with pan and zoom" onclick="setLayoutMode('scroll')" title="Horizontal canvas layout (Click &amp; drag to pan, toolbar to zoom)">
+                                <button id="ctrl-layout-scroll" class="ctrl-btn active" role="button" aria-pressed="true" aria-label="Horizontal flow layout with pan and zoom" data-h-click="setLayoutMode" data-h-arg="scroll" title="Horizontal canvas layout (Click &amp; drag to pan, toolbar to zoom)">
                                     <svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-1px;"><line x1="18" y1="12" x2="6" y2="12"/><polyline points="10 8 6 12 10 16"/><polyline points="14 8 18 12 14 16"/></svg> Canvas Flow
                                 </button>
-                                <button id="ctrl-layout-wrap" class="ctrl-btn" role="button" aria-pressed="false" aria-label="Wrap flow layout" onclick="setLayoutMode('wrap')" title="Wrap stages onto multiple rows">
+                                <button id="ctrl-layout-wrap" class="ctrl-btn" role="button" aria-pressed="false" aria-label="Wrap flow layout" data-h-click="setLayoutMode" data-h-arg="wrap" title="Wrap stages onto multiple rows">
                                     <svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-1px;"><polyline points="9 10 4 15 9 20"/><path d="M20 4v7a4 4 0 0 1-4 4H4"/></svg> Wrap
                                 </button>
                             </div>
                             <div class="ctrl-group" role="toolbar" aria-label="Card density">
-                                <button id="ctrl-density-comfort" class="ctrl-btn active" role="button" aria-pressed="true" aria-label="Expanded comfortable stage cards" onclick="setDensity('comfort')" title="Comfortable stage cards">Expanded</button>
-                                <button id="ctrl-density-compact" class="ctrl-btn" role="button" aria-pressed="false" aria-label="Compact stage cards" onclick="setDensity('compact')" title="Compact stage cards">Compact</button>
+                                <button id="ctrl-density-comfort" class="ctrl-btn active" role="button" aria-pressed="true" aria-label="Expanded comfortable stage cards" data-h-click="setDensity" data-h-arg="comfort" title="Comfortable stage cards">Expanded</button>
+                                <button id="ctrl-density-compact" class="ctrl-btn" role="button" aria-pressed="false" aria-label="Compact stage cards" data-h-click="setDensity" data-h-arg="compact" title="Compact stage cards">Compact</button>
                             </div>
                             <label class="ctrl-toggle-btn" title="Hide stages that were skipped by conditional when/params">
-                                <input type="checkbox" id="ctrl-hide-skipped" aria-label="Hide skipped stages" onchange="toggleHideSkipped(this.checked)" />
+                                <input type="checkbox" id="ctrl-hide-skipped" aria-label="Hide skipped stages" data-h-change="toggleHideSkipped" />
                                 <span class="ctrl-toggle-track" aria-hidden="true"></span>
                                 <span class="ctrl-toggle-label">Hide Skipped</span>
                             </label>
+                            <label id="ctrl-hide-synthetic-wrap" class="ctrl-toggle-btn" style="display:none;" title="Hide passing Declarative Setup (PRE) and Post Actions (POST) synthetic stages (failing setup/post stages always stay visible)">
+                                <input type="checkbox" id="ctrl-hide-synthetic" aria-label="Hide passing setup and post synthetic stages" data-phase2-change="toggle-hide-synthetic" />
+                                <span class="ctrl-toggle-track" aria-hidden="true"></span>
+                                <span class="ctrl-toggle-label">Hide Setup/Post</span>
+                            </label>
                             <div class="stage-picker-dropdown-wrap" id="stage-picker-wrap">
-                                <button type="button" class="ctrl-btn stage-picker-btn" id="btn-stage-picker" onclick="toggleStagePicker(event)" aria-haspopup="true" aria-expanded="false" title="Jump directly to any pipeline stage (Hotkey: s)">
+                                <button type="button" class="ctrl-btn stage-picker-btn" id="btn-stage-picker" data-h-click="toggleStagePicker" aria-haspopup="true" aria-expanded="false" title="Jump directly to any pipeline stage (Hotkey: s)">
                                     <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-1px; flex-shrink:0;"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
                                     <span id="stage-picker-btn-text">Jump to Stage...</span>
                                     <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" style="flex-shrink:0;"><polyline points="6 9 12 15 18 9"/></svg>
                                 </button>
                                 <div id="stage-picker-menu" class="stage-picker-menu" style="display:none;" role="menu">
                                     <div class="stage-picker-search-wrap">
-                                        <input type="text" id="stage-picker-search-input" class="stage-picker-search" placeholder="Filter stages..." oninput="filterStagePickerItems(this.value)" onclick="event.stopPropagation()" onkeydown="handleStagePickerKey(event)" />
+                                        <input type="text" id="stage-picker-search-input" class="stage-picker-search" placeholder="Filter stages..." data-h-input="filterStagePickerItems" data-h-stop="1" data-h-key="handleStagePickerKey" />
                                     </div>
                                     <div id="stage-picker-items" class="stage-picker-items-list" role="listbox">
                                         <!-- Dynamically rendered -->
@@ -364,20 +257,20 @@
                                 </div>
                             </div>
                             <div class="stage-picker-dropdown-wrap" id="graph-export-wrap">
-                                <button type="button" class="ctrl-btn stage-picker-btn" id="btn-graph-export" onclick="toggleExportMenu(event)" aria-haspopup="true" aria-expanded="false" title="Export pipeline canvas or telemetry (Hotkey: e)">
+                                <button type="button" class="ctrl-btn stage-picker-btn" id="btn-graph-export" data-h-click="toggleExportMenu" aria-haspopup="true" aria-expanded="false" title="Export pipeline canvas or telemetry (Hotkey: e)">
                                     <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-1px; flex-shrink:0;"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
                                     <span>Export</span>
                                     <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" style="flex-shrink:0;"><polyline points="6 9 12 15 18 9"/></svg>
                                 </button>
                                 <div id="graph-export-menu" class="stage-picker-menu graph-export-menu" style="display:none;" role="menu">
-                                    <button type="button" class="stage-picker-item" onclick="exportPipelineCanvas('png')" role="menuitem">
+                                    <button type="button" class="stage-picker-item" data-h-click="exportPipelineCanvas" data-h-arg="png" role="menuitem">
                                         <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="color:#38bdf8; flex-shrink:0;"><rect x="3" y="3" width="18" height="18" rx="2" ry="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg>
                                         <div style="display:flex; flex-direction:column; align-items:flex-start;">
                                             <span style="font-weight:600; color:#f1f5f9;">Export PNG Image</span>
                                             <span style="font-size:0.7rem; color:#94a3b8;">High-resolution DAG snapshot</span>
                                         </div>
                                     </button>
-                                    <button type="button" class="stage-picker-item" onclick="exportPipelineCanvas('svg')" role="menuitem">
+                                    <button type="button" class="stage-picker-item" data-h-click="exportPipelineCanvas" data-h-arg="svg" role="menuitem">
                                         <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="color:#c084fc; flex-shrink:0;"><polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 17 12 22 22 17"/><polyline points="2 12 12 17 22 12"/></svg>
                                         <div style="display:flex; flex-direction:column; align-items:flex-start;">
                                             <span style="font-weight:600; color:#f1f5f9;">Export SVG Vector</span>
@@ -385,14 +278,14 @@
                                         </div>
                                     </button>
                                     <div style="height:1px; background:rgba(255,255,255,0.08); margin:4px 0;"></div>
-                                    <button type="button" class="stage-picker-item" onclick="exportPipelineJson()" role="menuitem">
+                                    <button type="button" class="stage-picker-item" data-h-click="exportPipelineJson" role="menuitem">
                                         <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="color:#34d399; flex-shrink:0;"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/><polyline points="10 9 9 9 8 9"/></svg>
                                         <div style="display:flex; flex-direction:column; align-items:flex-start;">
                                             <span style="font-weight:600; color:#f1f5f9;">Export Telemetry JSON</span>
                                             <span style="font-size:0.7rem; color:#94a3b8;">Full build nodes &amp; metrics</span>
                                         </div>
                                     </button>
-                                    <button type="button" class="stage-picker-item" onclick="copyPipelineJsonToClipboard()" role="menuitem">
+                                    <button type="button" class="stage-picker-item" data-h-click="copyPipelineJsonToClipboard" role="menuitem">
                                         <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="color:#fbbf24; flex-shrink:0;"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
                                         <div style="display:flex; flex-direction:column; align-items:flex-start;">
                                             <span style="font-weight:600; color:#f1f5f9;">Copy JSON to Clipboard</span>
@@ -401,7 +294,7 @@
                                     </button>
                                 </div>
                             </div>
-                            <button type="button" class="ctrl-btn stage-picker-btn" id="btn-minimize-graph" onclick="toggleGraphMinimized()" aria-pressed="false" title="Minimize pipeline graph into a compact stage breadcrumb bar to maximize step log space">
+                            <button type="button" class="ctrl-btn stage-picker-btn" id="btn-minimize-graph" data-h-click="toggleGraphMinimized" aria-pressed="false" title="Minimize pipeline graph into a compact stage breadcrumb bar to maximize step log space">
                                 <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-1px; flex-shrink:0;"><polyline points="4 14 10 14 10 20"/><polyline points="20 10 14 10 14 4"/><line x1="14" y1="10" x2="21" y2="3"/><line x1="3" y1="21" x2="10" y2="14"/></svg>
                                 <span id="btn-minimize-graph-label">Minimize Graph</span>
                             </button>
@@ -414,18 +307,18 @@
                         </div>
                         <!-- Floating Canvas Toolbar in Bottom Right -->
                         <div class="flow-canvas-toolbar" role="toolbar" aria-label="Pipeline canvas zoom controls">
-                            <button id="canvas-tool-zoomout-btn" class="canvas-tool-btn" onclick="zoomOut()" title="Zoom Out (-)" aria-label="Zoom out">
+                            <button id="canvas-tool-zoomout-btn" class="canvas-tool-btn" data-h-click="zoomOut" title="Zoom Out (-)" aria-label="Zoom out">
                                 <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="5" y1="12" x2="19" y2="12"/></svg>
                             </button>
-                            <span id="canvas-zoom-display" class="canvas-zoom-display" onclick="resetZoom()" title="Current zoom level — Click to reset to 100%, scroll wheel over here to zoom">100%</span>
-                            <button id="canvas-tool-zoomin-btn" class="canvas-tool-btn" onclick="zoomIn()" title="Zoom In (+)" aria-label="Zoom in">
+                            <span id="canvas-zoom-display" class="canvas-zoom-display" data-h-click="resetZoom" title="Current zoom level — Click to reset to 100%, scroll wheel over here to zoom">100%</span>
+                            <button id="canvas-tool-zoomin-btn" class="canvas-tool-btn" data-h-click="zoomIn" title="Zoom In (+)" aria-label="Zoom in">
                                 <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
                             </button>
                             <span class="canvas-tool-divider" aria-hidden="true"></span>
-                            <button id="canvas-tool-fit-btn" class="canvas-tool-btn" onclick="fitFlowToScreen()" title="Fit entire pipeline to screen (f)" aria-label="Fit pipeline to screen">
+                            <button id="canvas-tool-fit-btn" class="canvas-tool-btn" data-h-click="fitFlowToScreen" title="Fit entire pipeline to screen (f)" aria-label="Fit pipeline to screen">
                                 <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="15 3 21 3 21 9"/><polyline points="9 21 3 21 3 15"/><line x1="21" y1="3" x2="14" y2="10"/><line x1="3" y1="21" x2="10" y2="14"/></svg>
                             </button>
-                            <button id="canvas-tool-grid-btn" class="canvas-tool-btn" onclick="toggleCanvasGrid()" title="Toggle canvas background dots" aria-label="Toggle canvas background dots">
+                            <button id="canvas-tool-grid-btn" class="canvas-tool-btn" data-h-click="toggleCanvasGrid" title="Toggle canvas background dots" aria-label="Toggle canvas background dots">
                                 <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                                     <circle cx="5" cy="5" r="1.5" fill="currentColor"/><circle cx="12" cy="5" r="1.5" fill="currentColor"/><circle cx="19" cy="5" r="1.5" fill="currentColor"/>
                                     <circle cx="5" cy="12" r="1.5" fill="currentColor"/><circle cx="12" cy="12" r="1.5" fill="currentColor"/><circle cx="19" cy="12" r="1.5" fill="currentColor"/>
@@ -450,7 +343,7 @@
                             <span id="stage-banner-autojump-badge" class="stage-banner-badge stage-badge-autojump" style="display:none;" title="Auto-jumped to failed step on initial load">
                                 <svg aria-hidden="true" width="11" height="11" viewBox="0 0 24 24" fill="currentColor" style="vertical-align:-1px; margin-right:3px; flex-shrink:0;"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
                                 <span id="stage-banner-autojump-text">AUTO-JUMP</span>
-                                <button type="button" class="stage-banner-autojump-reset" onclick="event.stopPropagation(); resetPipelineViewToStart();" title="Return to the first stage of the pipeline">Reset to Start</button>
+                                <button type="button" class="stage-banner-autojump-reset" data-h-click="resetPipelineViewToStart" data-h-stop="1" title="Return to the first stage of the pipeline">Reset to Start</button>
                             </span>
                         </div>
                         <div class="stage-banner-right">
@@ -462,24 +355,24 @@
                                 <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 14 10"/></svg>
                                 <span id="stage-banner-start-text"></span>
                             </div>
-                            <div id="stage-banner-agent" class="stage-banner-meta-item stage-banner-clickable" title="Agent / node — Click for details" style="display:none; cursor:pointer;" onclick="openAgentModalForCurrentStage()" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();openAgentModalForCurrentStage();}" role="button" tabindex="0">
+                            <div id="stage-banner-agent" class="stage-banner-meta-item stage-banner-clickable" title="Agent / node — Click for details" style="display:none; cursor:pointer;" data-h-click="openAgentModalForCurrentStage" data-h-enter-click="1" role="button" tabindex="0">
                                 <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="20" height="14" rx="2" ry="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg>
                                 <span id="stage-banner-agent-text"></span>
                             </div>
                             <div class="stage-banner-actions">
-                                <button id="btn-stage-menu" class="stage-menu-btn" onclick="toggleStageActionsMenu(event)" title="Stage actions" aria-label="Stage actions" aria-haspopup="true" aria-expanded="false">
+                                <button id="btn-stage-menu" class="stage-menu-btn" data-h-click="toggleStageActionsMenu" title="Stage actions" aria-label="Stage actions" aria-haspopup="true" aria-expanded="false">
                                     <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/></svg>
                                 </button>
                                 <div id="stage-actions-menu" class="stage-actions-dropdown-menu" role="menu">
-                                    <button class="stage-actions-item" id="btn-banner-restart" onclick="triggerRestartSelectedStage()" style="display:none;" role="menuitem">
+                                    <button class="stage-actions-item" id="btn-banner-restart" data-h-click="triggerRestartSelectedStage" style="display:none;" role="menuitem">
                                         <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 4v6h6"/><path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10"/></svg>
                                         <span>Restart Stage</span>
                                     </button>
-                                    <button class="stage-actions-item" id="btn-banner-share" onclick="copyCurrentDeepLink('stage')" role="menuitem">
+                                    <button class="stage-actions-item" id="btn-banner-share" data-h-click="copyCurrentDeepLink" data-h-arg="stage" role="menuitem">
                                         <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>
                                         <span>Copy Stage Link</span>
                                     </button>
-                                    <button class="stage-actions-item" id="btn-banner-artifacts" onclick="openArtifactsModal(selectedStageId)" style="display:none;" role="menuitem">
+                                    <button class="stage-actions-item" id="btn-banner-artifacts" data-h-click="openArtifactsModalSelected" style="display:none;" role="menuitem">
                                         <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/><polyline points="3.27 6.96 12 12.01 20.73 6.96"/><line x1="12" y1="22.08" x2="12" y2="12"/></svg>
                                         <span id="btn-banner-artifacts-text">View Artifacts</span>
                                     </button>
@@ -507,8 +400,8 @@
                             <span id="autojump-notice-text">Auto-jumped directly to failure log.</span>
                         </div>
                         <div style="display:flex; align-items:center; gap:8px;">
-                            <button type="button" class="autojump-btn-reset" onclick="resetPipelineViewToStart()">Reset to Start</button>
-                            <button type="button" class="autojump-btn-dismiss" onclick="dismissAutoJumpNotice()" title="Dismiss notice">&#x2715;</button>
+                            <button type="button" class="autojump-btn-reset" data-h-click="resetPipelineViewToStart">Reset to Start</button>
+                            <button type="button" class="autojump-btn-dismiss" data-h-click="dismissAutoJumpNotice" title="Dismiss notice">&#x2715;</button>
                         </div>
                     </div>
 
@@ -516,24 +409,24 @@
                     <div id="step-toolbar" class="step-toolbar" style="display:none;" role="toolbar" aria-label="Step list controls">
                         <span id="step-toolbar-summary" class="step-toolbar-summary"></span>
                         <div class="step-quick-filters" id="step-quick-filters" style="display:none;" role="group" aria-label="Quick step filter">
-                            <button type="button" class="step-filter-chip active" id="step-qfilter-all" onclick="setStepQuickFilter('all')" title="Show all steps in this stage">All</button>
-                            <button type="button" class="step-filter-chip" id="step-qfilter-issues" style="display:none;" onclick="setStepQuickFilter('issues')" title="Show only failed or unstable steps">Failed / Warn</button>
-                            <button type="button" class="step-filter-chip" id="step-qfilter-slow" style="display:none;" onclick="setStepQuickFilter('slow')" title="Show slowest step(s) in this stage">Slowest</button>
+                            <button type="button" class="step-filter-chip active" id="step-qfilter-all" data-h-click="setStepQuickFilter" data-h-arg="all" title="Show all steps in this stage">All</button>
+                            <button type="button" class="step-filter-chip" id="step-qfilter-issues" style="display:none;" data-h-click="setStepQuickFilter" data-h-arg="issues" title="Show only failed or unstable steps">Failed / Warn</button>
+                            <button type="button" class="step-filter-chip" id="step-qfilter-slow" style="display:none;" data-h-click="setStepQuickFilter" data-h-arg="slow" title="Show slowest step(s) in this stage">Slowest</button>
                         </div>
                         <span id="step-now-running" class="step-now-running" style="display:none;" role="button" tabindex="0" title="Scroll to the running step"></span>
                         <div class="step-stage-search-wrap" id="step-stage-search-wrap">
                             <svg class="search-mag-icon" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
-                            <input type="text" class="step-stage-search-input" id="stage-log-search" placeholder="Search stage logs (Enter / Shift+Enter)..." oninput="filterStageLogs(this.value)" onkeydown="handleStageSearchKey(event)" onclick="event.stopPropagation();" />
+                            <input type="text" class="step-stage-search-input" id="stage-log-search" placeholder="Search stage logs (Enter / Shift+Enter)..." data-h-input="filterStageLogs" data-h-key="handleStageSearchKey" data-h-stop="1" />
                             <div class="step-stage-search-stepper" id="stage-log-match-stepper" style="display:none;">
                                 <span class="match-stepper-count" id="stage-match-count">0 of 0</span>
-                                <button type="button" class="match-stepper-btn" onclick="stageSearchMatch(-1)" title="Previous match (Shift+Enter)">&#9650;</button>
-                                <button type="button" class="match-stepper-btn" onclick="stageSearchMatch(1)" title="Next match (Enter)">&#9660;</button>
+                                <button type="button" class="match-stepper-btn" data-h-click="stageSearchMatch" data-h-arg="-1" title="Previous match (Shift+Enter)">&#9650;</button>
+                                <button type="button" class="match-stepper-btn" data-h-click="stageSearchMatch" data-h-arg="1" title="Next match (Enter)">&#9660;</button>
                             </div>
                         </div>
                         <span class="step-toolbar-spacer"></span>
-                        <button type="button" id="btn-collapse-logs" class="step-tool-btn" onclick="collapseAllStepLogs()" title="Collapse all open step log viewers in this stage">Collapse logs</button>
-                        <button type="button" id="btn-step-groups" class="step-tool-btn" style="display:none;" onclick="toggleAllClosureGroups()" title="Collapse or expand closure blocks (withCredentials, dir, timeout, ...)">Collapse blocks</button>
-                        <button type="button" id="btn-step-follow" class="step-tool-btn follow-active" style="display:none;" onclick="toggleStepFollow()"></button>
+                        <button type="button" id="btn-collapse-logs" class="step-tool-btn" data-h-click="collapseAllStepLogs" title="Collapse all open step log viewers in this stage">Collapse logs</button>
+                        <button type="button" id="btn-step-groups" class="step-tool-btn" style="display:none;" data-h-click="toggleAllClosureGroups" title="Collapse or expand closure blocks (withCredentials, dir, timeout, ...)">Collapse blocks</button>
+                        <button type="button" id="btn-step-follow" class="step-tool-btn follow-active" style="display:none;" data-h-click="toggleStepFollow"></button>
                     </div>
 
                     <!-- Step Accordion Container -->
@@ -543,7 +436,7 @@
                 </div>
 
                 <!-- Archived Artifacts Modal Overlay -->
-                <div id="artifacts-modal" class="horizon-modal-overlay" role="dialog" aria-modal="true" aria-labelledby="artifacts-modal-title" onclick="if(event.target===this)closeArtifactsModal()">
+                <div id="artifacts-modal" class="horizon-modal-overlay" role="dialog" aria-modal="true" aria-labelledby="artifacts-modal-title" data-h-click="closeArtifactsModal" data-h-backdrop="1">
                     <div class="horizon-modal-dialog artifacts-modal-dialog">
                         <div class="horizon-modal-header">
                             <div style="display:flex; align-items:center; gap:0.6rem; min-width:0;">
@@ -560,7 +453,7 @@
                                     Classic View
                                     <svg aria-hidden="true" width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>
                                 </a>
-                                <button class="horizon-modal-close" onclick="closeArtifactsModal()" aria-label="Close artifacts modal" title="Close (Esc)">
+                                <button class="horizon-modal-close" data-h-click="closeArtifactsModal" aria-label="Close artifacts modal" title="Close (Esc)">
                                     <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
                                 </button>
                             </div>
@@ -575,22 +468,22 @@
                             <div class="artifacts-toolbar">
                                 <div class="artifacts-search-box">
                                     <svg class="artifacts-search-icon" aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
-                                    <input type="text" id="artifacts-search-input" class="artifacts-search-input" placeholder="Filter artifacts by filename or directory path..." aria-label="Filter artifacts" onkeyup="filterArtifacts()" />
+                                    <input type="text" id="artifacts-search-input" class="artifacts-search-input" placeholder="Filter artifacts by filename or directory path..." aria-label="Filter artifacts" data-h-keyup="filterArtifacts" />
                                 </div>
                                 <div class="artifacts-toolbar-actions">
                                     <span id="artifacts-stats-text" class="artifacts-stats">0 files</span>
                                     <div class="artifact-view-mode-toggle" role="group" aria-label="Artifact view style">
-                                        <button id="btn-view-tree" class="artifact-mode-btn active" onclick="setArtifactViewMode('tree')" title="Folder Tree View" aria-label="Folder Tree View">
+                                        <button id="btn-view-tree" class="artifact-mode-btn active" data-h-click="setArtifactViewMode" data-h-arg="tree" title="Folder Tree View" aria-label="Folder Tree View">
                                             <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg> Tree
                                         </button>
-                                        <button id="btn-view-flat" class="artifact-mode-btn" onclick="setArtifactViewMode('flat')" title="Flat List View" aria-label="Flat List View">
+                                        <button id="btn-view-flat" class="artifact-mode-btn" data-h-click="setArtifactViewMode" data-h-arg="flat" title="Flat List View" aria-label="Flat List View">
                                             <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><line x1="3" y1="6" x2="3.01" y2="6"/><line x1="3" y1="12" x2="3.01" y2="12"/><line x1="3" y1="18" x2="3.01" y2="18"/></svg> List
                                         </button>
                                     </div>
-                                    <button id="btn-tree-expand-all" class="artifact-btn" onclick="toggleExpandAllTree(true)" title="Expand all folders" aria-label="Expand all folders">
+                                    <button id="btn-tree-expand-all" class="artifact-btn" data-h-click="toggleExpandAllTree" data-h-arg="true" title="Expand all folders" aria-label="Expand all folders">
                                         <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="7 13 12 18 17 13"/><polyline points="7 6 12 11 17 6"/></svg> Expand
                                     </button>
-                                    <button id="btn-tree-collapse-all" class="artifact-btn" onclick="toggleExpandAllTree(false)" title="Collapse all folders" aria-label="Collapse all folders">
+                                    <button id="btn-tree-collapse-all" class="artifact-btn" data-h-click="toggleExpandAllTree" data-h-arg="false" title="Collapse all folders" aria-label="Collapse all folders">
                                         <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="17 11 12 6 7 11"/><polyline points="17 18 12 13 7 18"/></svg> Collapse
                                     </button>
                                     <a id="btn-download-all-zip" href="${runBase}artifact/*zip*/archive.zip" class="artifact-btn artifact-btn-primary" title="Download all archived artifacts as a ZIP archive" aria-label="Download all artifacts as ZIP">
@@ -613,13 +506,13 @@
 
                         <div class="horizon-modal-footer" style="padding:0.75rem 1.25rem; display:flex; justify-content:space-between; align-items:center;">
                             <span style="font-size:0.75rem; color:#64748b;">Press <kbd style="padding:1px 5px; border-radius:4px; border:1px solid rgba(100,116,139,0.3); font-family:monospace;">Esc</kbd> or click outside to return to steps and logs</span>
-                            <button class="btn-modal-cancel" onclick="closeArtifactsModal()">Close</button>
+                            <button class="btn-modal-cancel" data-h-click="closeArtifactsModal">Close</button>
                         </div>
                     </div>
                 </div>
 
                 <!-- Agent Details Modal Dialog -->
-                <div id="agent-modal" class="horizon-modal-overlay" role="dialog" aria-modal="true" aria-labelledby="agent-modal-title" onclick="if(event.target===this)closeAgentModal()">
+                <div id="agent-modal" class="horizon-modal-overlay" role="dialog" aria-modal="true" aria-labelledby="agent-modal-title" data-h-click="closeAgentModal" data-h-backdrop="1">
                     <div class="horizon-modal-dialog agent-modal-dialog" style="max-width: 860px; width: 95%;">
                         <div class="horizon-modal-header" style="border-bottom: 1px solid var(--border-color, #e2e8f0); padding: 1rem 1.25rem;">
                             <div style="display:flex; align-items:center; gap:0.6rem; min-width:0;">
@@ -636,7 +529,7 @@
                                     <div id="agent-modal-subtitle" style="font-size:0.75rem; color:#94a3b8; font-weight:500;">Workload distribution &amp; execution metrics across all pipeline agents</div>
                                 </div>
                             </div>
-                            <button class="horizon-modal-close" onclick="closeAgentModal()" aria-label="Close agent modal" title="Close (Esc)">
+                            <button class="horizon-modal-close" data-h-click="closeAgentModal" aria-label="Close agent modal" title="Close (Esc)">
                                 <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                                     <line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/>
                                 </svg>
@@ -662,8 +555,8 @@
                                     <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:0.65rem; flex-wrap:wrap; gap:8px;">
                                         <h4 style="font-size: 0.825rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; margin: 0; opacity: 0.85;">Agents Workload Breakdown</h4>
                                         <div style="display:flex; gap:0.4rem; align-items:center;">
-                                            <button type="button" class="agent-btn-action" onclick="toggleAllAgentOverviewCards(true)" title="Expand all agent stage lists" style="font-size:0.7rem; padding:0.2rem 0.55rem;">Expand All</button>
-                                            <button type="button" class="agent-btn-action" onclick="toggleAllAgentOverviewCards(false)" title="Collapse all agent stage lists" style="font-size:0.7rem; padding:0.2rem 0.55rem;">Collapse All</button>
+                                            <button type="button" class="agent-btn-action" data-h-click="toggleAllAgentOverviewCards" data-h-arg="true" title="Expand all agent stage lists" style="font-size:0.7rem; padding:0.2rem 0.55rem;">Expand All</button>
+                                            <button type="button" class="agent-btn-action" data-h-click="toggleAllAgentOverviewCards" data-h-arg="false" title="Collapse all agent stage lists" style="font-size:0.7rem; padding:0.2rem 0.55rem;">Collapse All</button>
                                         </div>
                                     </div>
                                     <div id="agent-overview-cards" class="agent-overview-cards">
@@ -685,7 +578,7 @@
                                         </div>
                                     </div>
                                     <div class="agent-hero-actions">
-                                        <button id="btn-copy-agent-name" class="agent-btn-action" onclick="copyModalAgentName()" title="Copy full agent name to clipboard">
+                                        <button id="btn-copy-agent-name" class="agent-btn-action" data-h-click="copyModalAgentName" title="Copy full agent name to clipboard">
                                             <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg>
                                             <span id="btn-copy-agent-text">Copy Name</span>
                                         </button>
@@ -724,13 +617,13 @@
 
                         <div class="horizon-modal-footer" style="padding: 0.75rem 1.25rem; display: flex; justify-content: space-between; align-items: center;">
                             <span style="font-size: 0.75rem; color: #64748b;">Press <kbd style="padding: 1px 5px; border-radius: 4px; border: 1px solid rgba(100,116,139,0.3); font-family: monospace;">Esc</kbd> or click outside to close</span>
-                            <button class="btn-modal-cancel" onclick="closeAgentModal()">Close</button>
+                            <button class="btn-modal-cancel" data-h-click="closeAgentModal">Close</button>
                         </div>
                     </div>
                 </div>
 
                 <!-- Test Results Explorer Modal Dialog -->
-                <div id="tests-modal" class="horizon-modal-overlay" role="dialog" aria-modal="true" aria-labelledby="tests-modal-title" onclick="if(event.target===this)closeTestsModal()">
+                <div id="tests-modal" class="horizon-modal-overlay" role="dialog" aria-modal="true" aria-labelledby="tests-modal-title" data-h-click="closeTestsModal" data-h-backdrop="1">
                     <div class="horizon-modal-dialog tests-modal-dialog">
                         <div class="horizon-modal-header">
                             <div style="display:flex; align-items:center; gap:0.65rem; min-width:0;">
@@ -747,7 +640,7 @@
                                     Classic Report
                                     <svg aria-hidden="true" width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>
                                 </a>
-                                <button class="horizon-modal-close" onclick="closeTestsModal()" aria-label="Close test results modal" title="Close (Esc)">
+                                <button class="horizon-modal-close" data-h-click="closeTestsModal" aria-label="Close test results modal" title="Close (Esc)">
                                     <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
                                 </button>
                             </div>
@@ -757,13 +650,13 @@
                             <div id="tests-summary-cards" class="tests-summary-cards"></div>
 
                             <div class="tests-filter-tabs">
-                                <button id="tests-tab-all" class="tests-filter-tab active" onclick="setTestsFilter('ALL')">All</button>
-                                <button id="tests-tab-failed" class="tests-filter-tab" onclick="setTestsFilter('FAILED')">Failed</button>
-                                <button id="tests-tab-skipped" class="tests-filter-tab" onclick="setTestsFilter('SKIPPED')">Skipped</button>
-                                <button id="tests-tab-passed" class="tests-filter-tab" onclick="setTestsFilter('PASSED')">Passed</button>
+                                <button id="tests-tab-all" class="tests-filter-tab active" data-h-click="setTestsFilter" data-h-arg="ALL">All</button>
+                                <button id="tests-tab-failed" class="tests-filter-tab" data-h-click="setTestsFilter" data-h-arg="FAILED">Failed</button>
+                                <button id="tests-tab-skipped" class="tests-filter-tab" data-h-click="setTestsFilter" data-h-arg="SKIPPED">Skipped</button>
+                                <button id="tests-tab-passed" class="tests-filter-tab" data-h-click="setTestsFilter" data-h-arg="PASSED">Passed</button>
                                 <div class="artifacts-search-box" style="margin-left:auto; min-width:220px;">
                                     <svg class="artifacts-search-icon" aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
-                                    <input type="text" id="tests-search-input" class="artifacts-search-input" placeholder="Search test name, class, or error..." aria-label="Filter test cases" oninput="renderTestsModalList()" />
+                                    <input type="text" id="tests-search-input" class="artifacts-search-input" placeholder="Search test name, class, or error..." aria-label="Filter test cases" data-h-input="renderTestsModalList" />
                                 </div>
                             </div>
 
@@ -772,13 +665,13 @@
 
                         <div class="horizon-modal-footer" style="padding:0.75rem 1.25rem; display:flex; justify-content:space-between; align-items:center;">
                             <span style="font-size:0.75rem; color:#64748b;">Click any failed test case to expand its assertion error and full stacktrace</span>
-                            <button class="btn-modal-cancel" onclick="closeTestsModal()">Close</button>
+                            <button class="btn-modal-cancel" data-h-click="closeTestsModal">Close</button>
                         </div>
                     </div>
                 </div>
 
                 <!-- Build Parameters Modal Overlay -->
-                <div id="parameters-modal" class="horizon-modal-overlay" role="dialog" aria-modal="true" aria-labelledby="parameters-modal-title" onclick="if(event.target===this)closeParametersModal()">
+                <div id="parameters-modal" class="horizon-modal-overlay" role="dialog" aria-modal="true" aria-labelledby="parameters-modal-title" data-h-click="closeParametersModal" data-h-backdrop="1">
                     <div class="horizon-modal-dialog parameters-modal-dialog">
                         <div class="horizon-modal-header">
                             <div style="display:flex; align-items:center; gap:0.6rem; min-width:0;">
@@ -795,7 +688,7 @@
                                     Classic View
                                     <svg aria-hidden="true" width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>
                                 </a>
-                                <button class="horizon-modal-close" onclick="closeParametersModal()" aria-label="Close build parameters modal" title="Close (Esc)">
+                                <button class="horizon-modal-close" data-h-click="closeParametersModal" aria-label="Close build parameters modal" title="Close (Esc)">
                                     <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
                                 </button>
                             </div>
@@ -805,14 +698,14 @@
                             <div class="params-toolbar">
                                 <div class="params-search-box">
                                     <svg class="params-search-icon" aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
-                                    <input type="text" id="params-search-input" class="params-search-input" placeholder="Filter parameters by name or value..." aria-label="Filter build parameters" onkeyup="filterBuildParameters()" />
+                                    <input type="text" id="params-search-input" class="params-search-input" placeholder="Filter parameters by name or value..." aria-label="Filter build parameters" data-h-keyup="filterBuildParameters" />
                                 </div>
                                 <div class="params-toolbar-actions">
                                     <span id="params-stats-text" class="params-stats">0 parameters</span>
-                                    <button id="btn-copy-params-json" class="param-btn" onclick="copyParameters('json')" title="Copy all parameters as JSON formatted key-values" aria-label="Copy parameters as JSON">
+                                    <button id="btn-copy-params-json" class="param-btn" data-h-click="copyParameters" data-h-arg="json" title="Copy all parameters as JSON formatted key-values" aria-label="Copy parameters as JSON">
                                         <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg> Copy JSON
                                     </button>
-                                    <button id="btn-copy-params-env" class="param-btn" onclick="copyParameters('env')" title="Copy all parameters as KEY=VALUE environment export format" aria-label="Copy parameters as ENV">
+                                    <button id="btn-copy-params-env" class="param-btn" data-h-click="copyParameters" data-h-arg="env" title="Copy all parameters as KEY=VALUE environment export format" aria-label="Copy parameters as ENV">
                                         <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg> Copy KEY=VAL
                                     </button>
                                 </div>
@@ -826,13 +719,13 @@
 
                         <div class="horizon-modal-footer" style="padding:0.75rem 1.25rem; display:flex; justify-content:space-between; align-items:center;">
                             <span style="font-size:0.75rem; color:#64748b;" id="params-modal-footer-hint">Click Copy button to copy any parameter to clipboard</span>
-                            <button class="btn-modal-cancel" onclick="closeParametersModal()">Close</button>
+                            <button class="btn-modal-cancel" data-h-click="closeParametersModal">Close</button>
                         </div>
                     </div>
                 </div>
 
                 <!-- Keyboard Shortcuts Cheat Sheet Modal Dialog -->
-                <div id="shortcuts-modal" class="horizon-modal-overlay" role="dialog" aria-modal="true" aria-labelledby="shortcuts-modal-title" onclick="if(event.target===this)closeShortcutsModal()">
+                <div id="shortcuts-modal" class="horizon-modal-overlay" role="dialog" aria-modal="true" aria-labelledby="shortcuts-modal-title" data-h-click="closeShortcutsModal" data-h-backdrop="1">
                     <div class="horizon-modal-dialog shortcuts-modal-dialog">
                         <div class="horizon-modal-header">
                             <div style="display:flex; align-items:center; gap:0.65rem; min-width:0;">
@@ -855,7 +748,7 @@
                                     <div style="font-size:0.75rem; color:#94a3b8; font-weight:500;">Fast, keyboard-first navigation for Pipeline Horizon</div>
                                 </div>
                             </div>
-                            <button class="horizon-modal-close" onclick="closeShortcutsModal()" aria-label="Close shortcuts cheat sheet" title="Close (Esc)">
+                            <button class="horizon-modal-close" data-h-click="closeShortcutsModal" aria-label="Close shortcuts cheat sheet" title="Close (Esc)">
                                 <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
                             </button>
                         </div>
@@ -890,20 +783,20 @@
                         </div>
                         <div class="horizon-modal-footer" style="padding:0.75rem 1.25rem; display:flex; justify-content:space-between; align-items:center;">
                             <span style="font-size:0.75rem; color:#64748b;">Press <kbd class="hkbd" style="font-size:0.7rem;">Esc</kbd> anytime to dismiss</span>
-                            <button class="btn-modal-cancel" onclick="closeShortcutsModal()">Got it</button>
+                            <button class="btn-modal-cancel" data-h-click="closeShortcutsModal">Got it</button>
                         </div>
                     </div>
                 </div>
 
                 <!-- Interactive Input Step Approval Modal Dialog -->
-                <div id="input-approval-modal" class="horizon-modal-overlay" role="dialog" aria-modal="true" aria-labelledby="input-approval-title" onclick="if(event.target===this)closeInputApprovalModal()">
+                <div id="input-approval-modal" class="horizon-modal-overlay" role="dialog" aria-modal="true" aria-labelledby="input-approval-title" data-h-click="closeInputApprovalModal" data-h-backdrop="1">
                     <div class="horizon-modal-dialog" style="max-width: 620px; width: 95%;">
                         <div class="horizon-modal-header">
                             <h2 class="horizon-modal-title" id="input-approval-title" style="color:#a78bfa;">
                                 <svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="10" y1="15" x2="10" y2="9"/><line x1="14" y1="15" x2="14" y2="9"/></svg>
                                 Awaiting Pipeline Input Approval
                             </h2>
-                            <button class="horizon-modal-close" onclick="closeInputApprovalModal()" aria-label="Close input approval modal" title="Close">
+                            <button class="horizon-modal-close" data-h-click="closeInputApprovalModal" aria-label="Close input approval modal" title="Close">
                                 <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
                             </button>
                         </div>
@@ -911,10 +804,10 @@
                             <!-- Populated dynamically -->
                         </div>
                         <div class="horizon-modal-footer" id="input-approval-footer" style="justify-content:space-between;">
-                            <button id="btn-modal-input-abort" class="btn-input-abort" onclick="submitModalInputAbort()">Abort Pipeline</button>
+                            <button id="btn-modal-input-abort" class="btn-input-abort" data-h-click="submitModalInputAbort">Abort Pipeline</button>
                             <div style="display:flex; gap:0.5rem;">
-                                <button class="btn-modal-cancel" onclick="closeInputApprovalModal()">Close</button>
-                                <button id="btn-modal-input-proceed" class="btn-input-proceed" onclick="submitModalInputProceed()">Proceed</button>
+                                <button class="btn-modal-cancel" data-h-click="closeInputApprovalModal">Close</button>
+                                <button id="btn-modal-input-proceed" class="btn-input-proceed" data-h-click="submitModalInputProceed">Proceed</button>
                             </div>
                         </div>
                     </div>
@@ -933,7 +826,7 @@
                                     <span id="replay-linter-text">Ready</span>
                                 </div>
                             </div>
-                            <button class="horizon-modal-close" onclick="closeReplayModal()" aria-label="Close replay modal" title="Close">
+                            <button class="horizon-modal-close" data-h-click="closeReplayModal" aria-label="Close replay modal" title="Close">
                                 <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
                             </button>
                         </div>
@@ -943,14 +836,14 @@
                             </div>
                             <div class="replay-editor-wrapper">
                                 <div id="replay-editor-gutter" class="replay-editor-gutter" aria-hidden="true"></div>
-                                <textarea id="replay-script-editor" class="replay-editor" aria-label="Jenkinsfile Script Content" spellcheck="false" oninput="onReplayEditorInput()"></textarea>
+                                <textarea id="replay-script-editor" class="replay-editor" aria-label="Jenkinsfile Script Content" spellcheck="false" data-h-input="onReplayEditorInput"></textarea>
                             </div>
                             <div id="replay-validation-banner" class="replay-validation-banner" style="display:none;" role="region" aria-live="polite"></div>
                         </div>
                         <div class="horizon-modal-footer replay-modal-footer">
                             <div class="replay-footer-left">
                                 <div class="replay-btn-wrapper">
-                                    <button id="btn-validate-replay" type="button" class="btn-modal-cancel" style="display:inline-flex; align-items:center; gap:0.4rem;" onclick="validateReplayScript(true)">
+                                    <button id="btn-validate-replay" type="button" class="btn-modal-cancel" style="display:inline-flex; align-items:center; gap:0.4rem;" data-h-click="validateReplayScript" data-h-arg="true">
                                         <svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/></svg>
                                         <span>Validate Syntax</span>
                                     </button>
@@ -966,11 +859,11 @@
                             </div>
                             <div class="replay-footer-right">
                                 <div class="replay-btn-wrapper">
-                                    <button class="btn-modal-cancel" onclick="closeReplayModal()">Cancel</button>
+                                    <button class="btn-modal-cancel" data-h-click="closeReplayModal">Cancel</button>
                                     <div class="replay-key-subtext"><kbd>Esc</kbd></div>
                                 </div>
                                 <div class="replay-btn-wrapper">
-                                    <button id="btn-submit-replay" class="btn-modal-submit" onclick="submitReplayRun()">
+                                    <button id="btn-submit-replay" class="btn-modal-submit" data-h-click="submitReplayRun">
                                         <svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><polygon points="5 3 19 12 5 21 5 3"/></svg>
                                         Run Replay
                                     </button>
@@ -997,7 +890,7 @@
                                     <svg aria-hidden="true" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
                                     Download
                                 </a>
-                                <button class="horizon-modal-close" onclick="closeArtifactPreviewModal()" aria-label="Close artifact preview modal" title="Close">
+                                <button class="horizon-modal-close" data-h-click="closeArtifactPreviewModal" aria-label="Close artifact preview modal" title="Close">
                                     <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
                                 </button>
                             </div>
@@ -1007,18 +900,58 @@
                         </div>
                     </div>
                 </div>
+
+                <!-- Global Full-Run Log Search Modal (Ctrl+Shift+F) -->
+                <div id="global-log-search-modal" class="horizon-modal-overlay" role="dialog" aria-modal="true" aria-labelledby="gls-modal-title" data-phase2-backdrop="close-log-search">
+                    <div class="horizon-modal-dialog gls-modal-dialog">
+                        <div class="horizon-modal-header gls-modal-header">
+                            <div style="display:flex; align-items:center; gap:0.6rem; min-width:0;">
+                                <span class="gls-header-icon" aria-hidden="true">
+                                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+                                </span>
+                                <div>
+                                    <h3 class="horizon-modal-title" id="gls-modal-title">Search All Pipeline Logs</h3>
+                                    <div class="gls-subtitle">Instant ANSI-stripped search across every stage and step in this run</div>
+                                </div>
+                            </div>
+                            <button type="button" class="horizon-modal-close" data-phase2-action="close-log-search" aria-label="Close global log search" title="Close (Esc)">
+                                <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+                            </button>
+                        </div>
+                        <div class="gls-controls-bar">
+                            <div class="gls-input-wrap">
+                                <svg class="gls-input-icon" aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+                                <input type="text" id="global-log-search-input" class="gls-search-input" placeholder="Search error messages, stack traces, env vars, exit codes..." autocomplete="off" spellcheck="false" aria-label="Search query across pipeline logs" />
+                                <button type="button" id="gls-clear-btn" class="gls-clear-btn" data-phase2-action="clear-log-search" style="display:none;" title="Clear search query" aria-label="Clear search query">
+                                    <svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+                                </button>
+                            </div>
+                            <div class="gls-option-pills" role="group" aria-label="Search options">
+                                <button type="button" id="gls-toggle-case" class="gls-opt-btn" data-phase2-action="toggle-gls-case" aria-pressed="false" title="Match Case (Aa)">Aa</button>
+                                <button type="button" id="gls-toggle-regex" class="gls-opt-btn" data-phase2-action="toggle-gls-regex" aria-pressed="false" title="Use Regular Expression (.*)">.*</button>
+                                <div class="gls-scope-group" role="group" aria-label="Search scope">
+                                    <button type="button" id="gls-scope-all" class="gls-scope-btn active" data-phase2-action="set-gls-scope" data-scope="all" aria-pressed="true">All Stages</button>
+                                    <button type="button" id="gls-scope-stage" class="gls-scope-btn" data-phase2-action="set-gls-scope" data-scope="stage" aria-pressed="false">Current Stage</button>
+                                </div>
+                                <button type="button" id="gls-submit-btn" class="gls-submit-btn" data-phase2-action="run-log-search">Search</button>
+                            </div>
+                        </div>
+                        <div id="gls-status-bar" class="gls-status-bar" aria-live="polite">
+                            <span>Type a query and press Enter to search across all stage logs.</span>
+                        </div>
+                        <div id="gls-results-body" class="gls-results-body">
+                            <div class="gls-empty-state">
+                                <svg aria-hidden="true" width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+                                <div>Search across every stage and step without leaving Pipeline Horizon.</div>
+                                <div class="gls-empty-hint">Click any match to jump directly to its stage, step, and exact log line.</div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
             </div>
 
             <!-- Client Script -->
             <!-- Horizon Configuration & Client Script -->
-            <script>
-                window.HORIZON_CONFIG = {
-                    runBaseUrl: "${runBase}",
-                    jobBaseUrl: "${jobBase}",
-                    appRootUrl: "${appRootUrl}",
-                    runNumber: ${it.run.number}
-                };
-            </script>
             <script src="${resURL}/plugin/pipeline-horizon/js/horizon-run.js"></script>
         </l:main-panel>
     </l:layout>

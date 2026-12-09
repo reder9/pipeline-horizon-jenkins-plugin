@@ -5,6 +5,7 @@ import hudson.scm.ChangeLogSet;
 import hudson.tasks.test.AbstractTestResultAction;
 import io.jenkins.plugins.horizon.model.ArtifactModel;
 import io.jenkins.plugins.horizon.model.BuildParameterModel;
+import io.jenkins.plugins.horizon.model.DownstreamBuildModel;
 import io.jenkins.plugins.horizon.model.JobParameterModel;
 import io.jenkins.plugins.horizon.model.JobSummaryModel;
 import io.jenkins.plugins.horizon.model.PendingInputModel;
@@ -473,6 +474,12 @@ public class PipelineGraphAnalyzer {
 
         long[] nextStrictlyGreaterTime = computeNextStrictlyGreaterTimes(allNodes);
 
+        Map<String, RetryBodyInfo> retryByBodyId = new HashMap<>();
+        Map<String, TimeoutBlockInfo> timeoutByStartId = new HashMap<>();
+        indexRetryAndTimeoutContexts(allNodes, startToEndMap, retryByBodyId, timeoutByStartId);
+        Map<String, DownstreamBuildModel> downstreamByNodeId = extractDownstreamBuildsByNodeId(run, allNodes);
+        Map<String, Map<String, Integer>> stageRetryBlockMaxExtra = new HashMap<>();
+
         Map<String, List<String>> stageArtifactPatterns = new HashMap<>();
 
         // Collect steps within each stage
@@ -480,6 +487,11 @@ public class PipelineGraphAnalyzer {
             FlowNode n = allNodes.get(i);
             List<StageModel> enclosingStages = resolveEnclosingStagesFromCache(
                     n, enclosingIdsByNode, stageById, rawStages, nodeMap, startToEndMap);
+
+            List<String> nodeEnclosing = enclosingIdsByNode.getOrDefault(n.getId(), Collections.emptyList());
+            RetryBodyInfo nodeRetry = findNearestRetryBody(n.getId(), nodeEnclosing, retryByBodyId);
+            TimeoutBlockInfo nodeTimeout = findNearestTimeoutBlock(n.getId(), nodeEnclosing, timeoutByStartId);
+            DownstreamBuildModel nodeDownstream = downstreamByNodeId.get(n.getId());
 
             for (StageModel stage : enclosingStages) {
                     WorkspaceAction wa = n.getAction(WorkspaceAction.class);
@@ -496,6 +508,37 @@ public class PipelineGraphAnalyzer {
 
                     if (isStepNode(n)) {
                         StepModel step = createStepModel(n, startToEndMap, nextStrictlyGreaterTime, i);
+                        if (nodeRetry != null) {
+                            step.setRetryAttempt(nodeRetry.attempt);
+                            step.setRetryTotal(nodeRetry.total);
+                            if (nodeRetry.attempt > 1) {
+                                Map<String, Integer> byBlock = stageRetryBlockMaxExtra.computeIfAbsent(stage.getId(), k -> new HashMap<>());
+                                int extra = nodeRetry.attempt - 1;
+                                Integer prevExtra = byBlock.get(nodeRetry.retryStartId);
+                                if (prevExtra == null || extra > prevExtra) {
+                                    byBlock.put(nodeRetry.retryStartId, extra);
+                                }
+                            }
+                        }
+                        if (nodeTimeout != null) {
+                            if (nodeTimeout.limitLabel != null && !nodeTimeout.limitLabel.isEmpty()) {
+                                step.setTimeoutLimit(nodeTimeout.limitLabel);
+                            }
+                            if (nodeTimeout.timedOut && ("ABORTED".equals(step.getStatus()) || "FAILED".equals(step.getStatus()))) {
+                                step.setTimedOut(true);
+                            }
+                        }
+                        if (step.isTimedOut()) {
+                            stage.setTimedOut(true);
+                            if ((stage.getTimeoutLimit() == null || stage.getTimeoutLimit().isEmpty())
+                                    && step.getTimeoutLimit() != null && !step.getTimeoutLimit().isEmpty()) {
+                                stage.setTimeoutLimit(step.getTimeoutLimit());
+                            }
+                        }
+                        if (nodeDownstream != null) {
+                            step.setDownstreamBuild(nodeDownstream);
+                            addDownstreamBuildUnique(stage, nodeDownstream);
+                        }
                         stage.addStep(step);
                         if ("SKIPPED".equalsIgnoreCase(step.getStatus()) || "NOT_EXECUTED".equalsIgnoreCase(step.getStatus())) {
                             stage.setSkippedStepsCount(stage.getSkippedStepsCount() + 1);
@@ -504,6 +547,20 @@ public class PipelineGraphAnalyzer {
 
                     // Check for WarningAction indicating unstable execution in stage
                     applyWarningToStage(n, stage);
+            }
+        }
+
+        // Apply aggregated retry counts onto raw stages
+        for (Map.Entry<String, Map<String, Integer>> entry : stageRetryBlockMaxExtra.entrySet()) {
+            StageModel stage = stageById.get(entry.getKey());
+            if (stage != null) {
+                int totalRetries = 0;
+                for (Integer extra : entry.getValue().values()) {
+                    totalRetries += extra;
+                }
+                if (totalRetries > 0) {
+                    stage.setRetryCount(totalRetries);
+                }
             }
         }
 
@@ -1812,6 +1869,10 @@ public class PipelineGraphAnalyzer {
 
         // Status & Condition analysis
         TagsAction tags = startNode.getAction(TagsAction.class);
+        String syntheticType = detectSyntheticStageType(tags, cleanStageName);
+        if (syntheticType != null) {
+            stage.setSyntheticType(syntheticType);
+        }
         if (tags != null) {
             String stageStatus = tags.getTagValue("STAGE_STATUS");
             if ("SKIPPED_FOR_CONDITIONAL".equals(stageStatus)) {
@@ -1836,6 +1897,9 @@ public class PipelineGraphAnalyzer {
 
         if (errorAction != null) {
             Throwable th = errorAction.getError();
+            if (isTimeoutThrowable(th)) {
+                stage.setTimedOut(true);
+            }
             boolean isAborted = (th instanceof org.jenkinsci.plugins.workflow.steps.FlowInterruptedException)
                     || (th.getMessage() != null && th.getMessage().toLowerCase(java.util.Locale.ROOT).contains("abort"))
                     || (th.getClass().getName().contains("Interrupted"));
@@ -1965,6 +2029,9 @@ public class PipelineGraphAnalyzer {
         }
         if (ea != null) {
             Throwable th = ea.getError();
+            if (isTimeoutThrowable(th)) {
+                step.setTimedOut(true);
+            }
             boolean isAborted = (th instanceof org.jenkinsci.plugins.workflow.steps.FlowInterruptedException)
                     || (th.getMessage() != null && th.getMessage().toLowerCase(java.util.Locale.ROOT).contains("abort"))
                     || (th.getClass().getName().contains("Interrupted"));
@@ -2355,6 +2422,7 @@ public class PipelineGraphAnalyzer {
             wrapper.setError(child.getError());
         }
         mergeStageArtifacts(wrapper, child);
+        mergeStageTriageMetadata(wrapper, child);
         if (child.isMatrix()) {
             wrapper.setMatrix(true);
         }
@@ -2409,6 +2477,7 @@ public class PipelineGraphAnalyzer {
             child.setError(sub.getError());
         }
         mergeStageArtifacts(child, sub);
+        mergeStageTriageMetadata(child, sub);
         if (sub.getChildren() != null && !sub.getChildren().isEmpty()) {
             if (sub.isMatrix()) {
                 child.setMatrix(true);
@@ -2490,6 +2559,7 @@ public class PipelineGraphAnalyzer {
                 child.setError(sub.getError());
             }
             mergeStageArtifacts(child, sub);
+            mergeStageTriageMetadata(child, sub);
         }
 
         child.setSubStages(subModels);
@@ -2630,6 +2700,7 @@ public class PipelineGraphAnalyzer {
                 continue;
             }
             mergeStageArtifacts(parent, child);
+            mergeStageTriageMetadata(parent, child);
             String cStatus = child.getStatus();
             if ("FAILED".equals(cStatus) || "FAILURE".equals(cStatus)) {
                 hasFailure = true;
@@ -3331,5 +3402,501 @@ public class PipelineGraphAnalyzer {
             }
         }
         return false;
+    }
+
+    private static final class RetryBodyInfo {
+        final String retryStartId;
+        final int attempt;
+        int total;
+
+        RetryBodyInfo(String retryStartId, int attempt, int total) {
+            this.retryStartId = retryStartId;
+            this.attempt = attempt;
+            this.total = total;
+        }
+    }
+
+    private static final class TimeoutBlockInfo {
+        final String limitLabel;
+        final boolean timedOut;
+
+        TimeoutBlockInfo(String limitLabel, boolean timedOut) {
+            this.limitLabel = limitLabel;
+            this.timedOut = timedOut;
+        }
+    }
+
+    static String detectSyntheticStageType(TagsAction tags, String stageName) {
+        if (tags != null) {
+            String ctx = tags.getTagValue("STAGE_CONTEXT");
+            if (ctx != null) {
+                String upper = ctx.trim().toUpperCase(java.util.Locale.ROOT);
+                if ("PRE".equals(upper) || "POST".equals(upper)) {
+                    return upper;
+                }
+            }
+        }
+        if (stageName != null) {
+            String trimmed = stageName.trim();
+            if (trimmed.startsWith("Declarative:")) {
+                String lower = trimmed.toLowerCase(java.util.Locale.ROOT);
+                if (lower.contains("post")) {
+                    return "POST";
+                }
+                if (lower.contains("checkout") || lower.contains("tool") || lower.contains("agent") || lower.contains("setup")) {
+                    return "PRE";
+                }
+            }
+        }
+        return null;
+    }
+
+    private static String getStepFunctionName(StepStartNode ssn) {
+        try {
+            StepDescriptor desc = ssn.getDescriptor();
+            if (desc != null && desc.getFunctionName() != null) {
+                return desc.getFunctionName();
+            }
+        } catch (Throwable ignored) {
+        }
+        return ssn.getDisplayFunctionName();
+    }
+
+    private static void indexRetryAndTimeoutContexts(
+            List<FlowNode> allNodes,
+            Map<String, BlockEndNode> startToEndMap,
+            Map<String, RetryBodyInfo> retryByBodyId,
+            Map<String, TimeoutBlockInfo> timeoutByStartId) {
+        Map<String, Integer> retryDeclaredCount = new HashMap<>();
+        Map<String, List<RetryBodyInfo>> retryBodiesByStart = new HashMap<>();
+
+        for (FlowNode n : allNodes) {
+            if (!(n instanceof StepStartNode)) {
+                continue;
+            }
+            StepStartNode ssn = (StepStartNode) n;
+            String fn = getStepFunctionName(ssn);
+            if (!ssn.isBody()) {
+                if ("retry".equals(fn)) {
+                    int declared = extractRetryCountArg(ssn);
+                    retryDeclaredCount.put(ssn.getId(), declared);
+                    retryBodiesByStart.put(ssn.getId(), new ArrayList<>());
+                } else if ("timeout".equals(fn)) {
+                    String limitLabel = extractTimeoutLimitArg(ssn);
+                    boolean timedOut = false;
+                    ErrorAction ea = ssn.getAction(ErrorAction.class);
+                    if (ea == null && startToEndMap != null) {
+                        BlockEndNode end = startToEndMap.get(ssn.getId());
+                        if (end != null) {
+                            ea = end.getAction(ErrorAction.class);
+                        }
+                    }
+                    if (ea != null && isTimeoutThrowable(ea.getError())) {
+                        timedOut = true;
+                    }
+                    timeoutByStartId.put(ssn.getId(), new TimeoutBlockInfo(limitLabel, timedOut));
+                }
+            } else if ("retry".equals(fn)) {
+                // Find the immediate enclosing retry start node
+                String retryStartId = null;
+                try {
+                    for (BlockStartNode enc : ssn.iterateEnclosingBlocks()) {
+                        if (retryDeclaredCount.containsKey(enc.getId())) {
+                            retryStartId = enc.getId();
+                            break;
+                        }
+                    }
+                } catch (Throwable ignored) {
+                }
+                if (retryStartId != null) {
+                    List<RetryBodyInfo> list = retryBodiesByStart.computeIfAbsent(retryStartId, k -> new ArrayList<>());
+                    int attempt = list.size() + 1;
+                    int declared = retryDeclaredCount.getOrDefault(retryStartId, attempt);
+                    RetryBodyInfo info = new RetryBodyInfo(retryStartId, attempt, Math.max(declared, attempt));
+                    list.add(info);
+                    retryByBodyId.put(ssn.getId(), info);
+                }
+            }
+        }
+
+        // Ensure all attempts of a retry block share the consistent total count
+        for (Map.Entry<String, List<RetryBodyInfo>> entry : retryBodiesByStart.entrySet()) {
+            List<RetryBodyInfo> list = entry.getValue();
+            int declared = retryDeclaredCount.getOrDefault(entry.getKey(), list.size());
+            int finalTotal = Math.max(declared, list.size());
+            for (RetryBodyInfo info : list) {
+                info.total = finalTotal;
+            }
+        }
+    }
+
+    private static int extractRetryCountArg(FlowNode node) {
+        try {
+            Map<String, Object> args = ArgumentsAction.getArguments(node);
+            Object raw = args.get("count");
+            if (raw == null) {
+                raw = args.get("<anonymous>");
+            }
+            if (raw instanceof Number) {
+                return Math.max(1, ((Number) raw).intValue());
+            }
+            if (raw != null) {
+                return Math.max(1, Integer.parseInt(raw.toString().trim()));
+            }
+        } catch (Throwable ignored) {
+        }
+        return 1;
+    }
+
+    private static String extractTimeoutLimitArg(FlowNode node) {
+        try {
+            Map<String, Object> args = ArgumentsAction.getArguments(node);
+            Object timeObj = args.get("time");
+            if (timeObj == null) {
+                timeObj = args.get("<anonymous>");
+            }
+            Object unitObj = args.get("unit");
+            return formatTimeoutLimit(timeObj, unitObj != null ? unitObj.toString() : null);
+        } catch (Throwable ignored) {
+            return null;
+        }
+    }
+
+    static String formatTimeoutLimit(Object timeObj, String unit) {
+        if (timeObj == null) {
+            return null;
+        }
+        String timeStr = timeObj.toString().trim();
+        if (timeStr.isEmpty()) {
+            return null;
+        }
+        String u = (unit == null || unit.trim().isEmpty()) ? "MINUTES" : unit.trim().toUpperCase(java.util.Locale.ROOT);
+        switch (u) {
+            case "NANOSECONDS":
+                return timeStr + "ns";
+            case "MICROSECONDS":
+                return timeStr + "us";
+            case "MILLISECONDS":
+                return timeStr + "ms";
+            case "SECONDS":
+                return timeStr + "s";
+            case "MINUTES":
+                return timeStr + "m";
+            case "HOURS":
+                return timeStr + "h";
+            case "DAYS":
+                return timeStr + "d";
+            default:
+                return timeStr + " " + u.toLowerCase(java.util.Locale.ROOT);
+        }
+    }
+
+    static boolean isTimeoutThrowable(Throwable th) {
+        if (th == null) {
+            return false;
+        }
+        if (th instanceof org.jenkinsci.plugins.workflow.steps.FlowInterruptedException) {
+            org.jenkinsci.plugins.workflow.steps.FlowInterruptedException fie =
+                    (org.jenkinsci.plugins.workflow.steps.FlowInterruptedException) th;
+            try {
+                for (jenkins.model.CauseOfInterruption cause : fie.getCauses()) {
+                    if (cause == null) {
+                        continue;
+                    }
+                    String clsName = cause.getClass().getName();
+                    if (clsName.contains("ExceededTimeout") || clsName.toLowerCase(java.util.Locale.ROOT).contains("timeout")) {
+                        return true;
+                    }
+                    String desc = cause.getShortDescription();
+                    if (desc != null && desc.toLowerCase(java.util.Locale.ROOT).contains("timeout")) {
+                        return true;
+                    }
+                }
+            } catch (Throwable ignored) {
+            }
+        }
+        String msg = th.getMessage();
+        if (msg != null) {
+            String lower = msg.toLowerCase(java.util.Locale.ROOT);
+            if (lower.contains("exceeded timeout") || lower.contains("timed out") || lower.contains("timeout after")) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static RetryBodyInfo findNearestRetryBody(
+            String nodeId,
+            List<String> enclosingIds,
+            Map<String, RetryBodyInfo> retryByBodyId) {
+        if (retryByBodyId.isEmpty()) {
+            return null;
+        }
+        RetryBodyInfo direct = retryByBodyId.get(nodeId);
+        if (direct != null) {
+            return direct;
+        }
+        if (enclosingIds != null) {
+            for (String encId : enclosingIds) {
+                RetryBodyInfo info = retryByBodyId.get(encId);
+                if (info != null) {
+                    return info;
+                }
+            }
+        }
+        return null;
+    }
+
+    private static TimeoutBlockInfo findNearestTimeoutBlock(
+            String nodeId,
+            List<String> enclosingIds,
+            Map<String, TimeoutBlockInfo> timeoutByStartId) {
+        if (timeoutByStartId.isEmpty()) {
+            return null;
+        }
+        TimeoutBlockInfo direct = timeoutByStartId.get(nodeId);
+        if (direct != null) {
+            return direct;
+        }
+        if (enclosingIds != null) {
+            for (String encId : enclosingIds) {
+                TimeoutBlockInfo info = timeoutByStartId.get(encId);
+                if (info != null) {
+                    return info;
+                }
+            }
+        }
+        return null;
+    }
+
+    private static Map<String, DownstreamBuildModel> extractDownstreamBuildsByNodeId(WorkflowRun run, List<FlowNode> allNodes) {
+        Map<String, DownstreamBuildModel> byNodeId = new HashMap<>();
+        if (run != null) {
+            try {
+                for (hudson.model.Action action : run.getAllActions()) {
+                    if (action == null) {
+                        continue;
+                    }
+                    String clsName = action.getClass().getName();
+                    if (!clsName.contains("DownstreamBuildAction")) {
+                        continue;
+                    }
+                    Object rawList = action.getClass().getMethod("getDownstreamBuilds").invoke(action);
+                    if (!(rawList instanceof java.util.Collection<?>)) {
+                        continue;
+                    }
+                    for (Object item : (java.util.Collection<?>) rawList) {
+                        if (item == null) {
+                            continue;
+                        }
+                        DownstreamBuildModel model = extractDownstreamBuildEntry(item, null);
+                        if (model != null && model.getFlowNodeId() != null && !model.getFlowNodeId().isEmpty()) {
+                            byNodeId.putIfAbsent(model.getFlowNodeId(), model);
+                        }
+                    }
+                }
+            } catch (Throwable ignored) {
+            }
+        }
+
+        if (allNodes != null) {
+            for (FlowNode n : allNodes) {
+                if (n == null || byNodeId.containsKey(n.getId())) {
+                    continue;
+                }
+                try {
+                    for (hudson.model.Action action : n.getAllActions()) {
+                        if (action == null) {
+                            continue;
+                        }
+                        String clsName = action.getClass().getName();
+                        if (clsName.contains("DownstreamBuildAction")) {
+                            Object rawList = action.getClass().getMethod("getDownstreamBuilds").invoke(action);
+                            if (rawList instanceof java.util.Collection<?>) {
+                                for (Object item : (java.util.Collection<?>) rawList) {
+                                    DownstreamBuildModel model = extractDownstreamBuildEntry(item, n.getId());
+                                    if (model != null) {
+                                        byNodeId.putIfAbsent(n.getId(), model);
+                                        break;
+                                    }
+                                }
+                            }
+                        } else if (clsName.contains("BuildTriggerAction")) {
+                            DownstreamBuildModel model = extractDownstreamBuildEntry(action, n.getId());
+                            if (model != null) {
+                                byNodeId.putIfAbsent(n.getId(), model);
+                            }
+                        }
+                    }
+                } catch (Throwable ignored) {
+                }
+            }
+        }
+        return byNodeId;
+    }
+
+    static DownstreamBuildModel extractDownstreamBuildEntry(Object entry, String fallbackFlowNodeId) {
+        if (entry == null) {
+            return null;
+        }
+        try {
+            String flowNodeId = invokeStringGetter(entry, "getFlowNodeId");
+            if (flowNodeId == null || flowNodeId.isEmpty()) {
+                flowNodeId = fallbackFlowNodeId;
+            }
+            String jobFullName = invokeStringGetter(entry, "getJobFullName");
+            int buildNumber = invokeIntGetter(entry, "getBuildNumber", 0);
+            hudson.model.Run<?, ?> targetRun = null;
+            try {
+                Object runObj = entry.getClass().getMethod("getBuild").invoke(entry);
+                if (runObj instanceof hudson.model.Run<?, ?>) {
+                    targetRun = (hudson.model.Run<?, ?>) runObj;
+                }
+            } catch (Throwable ignored) {
+            }
+            if (targetRun == null && jobFullName != null && !jobFullName.isEmpty() && buildNumber > 0) {
+                jenkins.model.Jenkins jenkinsInstance = jenkins.model.Jenkins.getInstanceOrNull();
+                if (jenkinsInstance != null) {
+                    hudson.model.Job<?, ?> job = jenkinsInstance.getItemByFullName(jobFullName, hudson.model.Job.class);
+                    if (job != null) {
+                        targetRun = job.getBuildByNumber(buildNumber);
+                    }
+                }
+            }
+            return buildDownstreamModel(flowNodeId, jobFullName, buildNumber, targetRun);
+        } catch (Throwable ignored) {
+            return null;
+        }
+    }
+
+    static DownstreamBuildModel buildDownstreamModel(
+            String flowNodeId,
+            String jobFullName,
+            int buildNumber,
+            hudson.model.Run<?, ?> targetRun) {
+        String resolvedJob = jobFullName;
+        int resolvedNum = buildNumber;
+        String displayName = null;
+        String status = "UNKNOWN";
+        String url = null;
+        String horizonUrl = null;
+        long durationMillis = 0L;
+
+        if (targetRun != null) {
+            if (resolvedJob == null || resolvedJob.isEmpty()) {
+                resolvedJob = targetRun.getParent().getFullName();
+            }
+            if (resolvedNum <= 0) {
+                resolvedNum = targetRun.getNumber();
+            }
+            displayName = EncodingUtils.fixMojibake(targetRun.getFullDisplayName());
+            if (targetRun.isBuilding()) {
+                status = "IN_PROGRESS";
+                long start = targetRun.getStartTimeInMillis();
+                durationMillis = start > 0 ? Math.max(0L, System.currentTimeMillis() - start) : 0L;
+            } else {
+                Result res = targetRun.getResult();
+                if (res == Result.SUCCESS) {
+                    status = "SUCCESS";
+                } else if (res == Result.UNSTABLE) {
+                    status = "UNSTABLE";
+                } else if (res == Result.ABORTED) {
+                    status = "ABORTED";
+                } else if (res == Result.NOT_BUILT) {
+                    status = "NOT_EXECUTED";
+                } else {
+                    status = "FAILED";
+                }
+                durationMillis = Math.max(0L, targetRun.getDuration());
+            }
+            String runUrl = targetRun.getUrl();
+            if (!runUrl.isEmpty()) {
+                String cleanUrl = runUrl.endsWith("/") ? runUrl : (runUrl + "/");
+                url = cleanUrl;
+                if (targetRun instanceof WorkflowRun) {
+                    horizonUrl = cleanUrl + "horizon/";
+                }
+            }
+        }
+
+        if ((resolvedJob == null || resolvedJob.isEmpty()) && (displayName == null || displayName.isEmpty())) {
+            return null;
+        }
+        if (displayName == null || displayName.isEmpty()) {
+            displayName = resolvedNum > 0 ? (resolvedJob + " #" + resolvedNum) : resolvedJob;
+        }
+        return new DownstreamBuildModel(
+                flowNodeId,
+                resolvedJob,
+                displayName,
+                resolvedNum,
+                status,
+                url,
+                horizonUrl,
+                durationMillis);
+    }
+
+    private static String invokeStringGetter(Object obj, String methodName) {
+        try {
+            Object val = obj.getClass().getMethod(methodName).invoke(obj);
+            return val != null ? val.toString() : null;
+        } catch (Throwable ignored) {
+            return null;
+        }
+    }
+
+    private static int invokeIntGetter(Object obj, String methodName, int fallback) {
+        try {
+            Object val = obj.getClass().getMethod(methodName).invoke(obj);
+            if (val instanceof Number) {
+                return ((Number) val).intValue();
+            }
+            if (val != null) {
+                return Integer.parseInt(val.toString().trim());
+            }
+        } catch (Throwable ignored) {
+        }
+        return fallback;
+    }
+
+    private static void addDownstreamBuildUnique(StageModel stage, DownstreamBuildModel db) {
+        if (stage == null || db == null) {
+            return;
+        }
+        List<DownstreamBuildModel> existing = stage.getDownstreamBuilds();
+        for (DownstreamBuildModel cur : existing) {
+            if (cur == null) {
+                continue;
+            }
+            boolean sameNode = db.getFlowNodeId() != null && db.getFlowNodeId().equals(cur.getFlowNodeId());
+            boolean sameBuild = db.getJobFullName() != null
+                    && db.getJobFullName().equals(cur.getJobFullName())
+                    && db.getBuildNumber() == cur.getBuildNumber();
+            if (sameNode || sameBuild) {
+                return;
+            }
+        }
+        stage.addDownstreamBuild(db);
+    }
+
+    private static void mergeStageTriageMetadata(StageModel target, StageModel source) {
+        if (target == null || source == null) {
+            return;
+        }
+        if (source.getRetryCount() > 0) {
+            target.setRetryCount(Math.max(target.getRetryCount(), source.getRetryCount()));
+        }
+        if (source.isTimedOut()) {
+            target.setTimedOut(true);
+            if ((target.getTimeoutLimit() == null || target.getTimeoutLimit().isEmpty())
+                    && source.getTimeoutLimit() != null && !source.getTimeoutLimit().isEmpty()) {
+                target.setTimeoutLimit(source.getTimeoutLimit());
+            }
+        }
+        if (source.getDownstreamBuilds() != null && !source.getDownstreamBuilds().isEmpty()) {
+            for (DownstreamBuildModel db : source.getDownstreamBuilds()) {
+                addDownstreamBuildUnique(target, db);
+            }
+        }
     }
 }

@@ -21,19 +21,25 @@ import org.kohsuke.stapler.StaplerRequest2;
 import org.kohsuke.stapler.StaplerResponse2;
 import org.kohsuke.stapler.interceptor.RequirePOST;
 
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutionException;
 import java.util.logging.Level;
 import java.util.logging.Logger;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+import java.util.regex.PatternSyntaxException;
 
 public class HorizonRunAction implements RunAction2 {
 
@@ -681,6 +687,369 @@ public class HorizonRunAction implements RunAction2 {
                 rsp.getWriter().write("[No console output recorded for this stage]");
             }
         }
+    }
+
+    private static final int MAX_SEARCH_QUERY_LEN = 200;
+    private static final int DEFAULT_SEARCH_MAX_MATCHES = 200;
+    private static final int HARD_SEARCH_MAX_MATCHES = 500;
+    private static final long MAX_SEARCH_STEP_BYTES = 4L * 1024L * 1024L;
+    private static final long MAX_SEARCH_TOTAL_BYTES = 32L * 1024L * 1024L;
+    private static final int MAX_SNIPPET_LINE_LEN = 360;
+    private static final Pattern ANSI_AND_CONSOLE_NOTE_PATTERN = Pattern.compile(
+            "\\u001B\\[8mha:[^\\u001B]*\\u001B\\[0m|\\u001B\\[[;?\\d]*[ -/]*[@-~]");
+
+    private static final class SearchableStageEntry {
+        final StageModel stage;
+        final String parentStageName;
+
+        SearchableStageEntry(StageModel stage, String parentStageName) {
+            this.stage = stage;
+            this.parentStageName = parentStageName;
+        }
+    }
+
+    /**
+     * REST API: Global full-run log search across all stages and steps (or scoped to one stageId).
+     * Strips ANSI escape sequences and Jenkins console notes before matching, enforces byte and
+     * match caps for controller safety, and returns line-accurate matches for direct deep-jumping.
+     */
+    public void doApiSearchLogs(StaplerRequest2 req, StaplerResponse2 rsp,
+                                @QueryParameter(fixEmpty = true) String q,
+                                @QueryParameter(fixEmpty = true) String regex,
+                                @QueryParameter(fixEmpty = true) String caseSensitive,
+                                @QueryParameter(fixEmpty = true) String stageId,
+                                @QueryParameter(fixEmpty = true) String maxMatches) throws IOException {
+        rsp.setContentType("application/json;charset=UTF-8");
+        rsp.setHeader("Cache-Control", "no-cache, no-store, must-revalidate");
+        if (run != null) {
+            run.checkPermission(Item.READ);
+        }
+
+        if (q == null && req != null) {
+            q = req.getParameter("q");
+        }
+        if (regex == null && req != null) {
+            regex = req.getParameter("regex");
+        }
+        if (caseSensitive == null && req != null) {
+            caseSensitive = req.getParameter("caseSensitive");
+        }
+        if (stageId == null && req != null) {
+            stageId = req.getParameter("stageId");
+        }
+        if (maxMatches == null && req != null) {
+            maxMatches = req.getParameter("maxMatches");
+        }
+
+        if (q == null || q.trim().isEmpty()) {
+            rsp.setStatus(400);
+            JSONObject err = new JSONObject();
+            err.put("status", "error");
+            err.put("message", "Search query 'q' must not be empty.");
+            rsp.getWriter().write(err.toString());
+            return;
+        }
+        if (q.length() > MAX_SEARCH_QUERY_LEN) {
+            rsp.setStatus(400);
+            JSONObject err = new JSONObject();
+            err.put("status", "error");
+            err.put("message", "Search query exceeds maximum length of " + MAX_SEARCH_QUERY_LEN + " characters.");
+            rsp.getWriter().write(err.toString());
+            return;
+        }
+
+        boolean useRegex = "true".equalsIgnoreCase(regex) || "1".equals(regex);
+        boolean isCaseSensitive = "true".equalsIgnoreCase(caseSensitive) || "1".equals(caseSensitive);
+        int limit = DEFAULT_SEARCH_MAX_MATCHES;
+        if (maxMatches != null && !maxMatches.trim().isEmpty()) {
+            try {
+                limit = Math.max(1, Math.min(HARD_SEARCH_MAX_MATCHES, Integer.parseInt(maxMatches.trim())));
+            } catch (NumberFormatException ignored) {
+            }
+        }
+
+        Pattern compiledPattern = null;
+        if (useRegex) {
+            try {
+                int flags = isCaseSensitive ? 0 : (Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE);
+                compiledPattern = Pattern.compile(q, flags);
+            } catch (PatternSyntaxException e) {
+                rsp.setStatus(400);
+                JSONObject err = new JSONObject();
+                err.put("status", "error");
+                err.put("message", "Invalid regular expression: " + e.getDescription());
+                rsp.getWriter().write(err.toString());
+                return;
+            }
+        }
+
+        long searchStartMs = System.currentTimeMillis();
+        JSONArray matchesArr = new JSONArray();
+        boolean truncated = false;
+        boolean byteCapReached = false;
+        int searchedStages = 0;
+        int searchedSteps = 0;
+
+        if (run instanceof WorkflowRun) {
+            WorkflowRun wfRun = (WorkflowRun) run;
+            FlowExecution exec = wfRun.getExecution();
+            RunDetailsModel details = getOrBuildRunGraphDetails(wfRun);
+            if (exec != null && details != null && details.getStages() != null) {
+                List<SearchableStageEntry> targetStages = new ArrayList<>();
+                collectSearchableStages(details.getStages(), null, stageId, targetStages);
+
+                Set<String> seenStepIds = new HashSet<>();
+                long totalBytesRead = 0L;
+
+                outer:
+                for (SearchableStageEntry entry : targetStages) {
+                    StageModel stage = entry.stage;
+                    searchedStages++;
+                    List<StepModel> steps = stage.getSteps();
+                    if (steps == null || steps.isEmpty()) {
+                        continue;
+                    }
+                    for (StepModel step : steps) {
+                        if (step == null || step.getId() == null || !seenStepIds.add(step.getId())) {
+                            continue;
+                        }
+                        if (matchesArr.size() >= limit) {
+                            truncated = true;
+                            break outer;
+                        }
+                        if (totalBytesRead >= MAX_SEARCH_TOTAL_BYTES) {
+                            truncated = true;
+                            byteCapReached = true;
+                            break outer;
+                        }
+                        FlowNode node = null;
+                        try {
+                            node = exec.getNode(step.getId());
+                        } catch (Throwable ignored) {
+                        }
+                        if (node == null) {
+                            continue;
+                        }
+                        LogAction la = node.getAction(LogAction.class);
+                        if (la == null || la.getLogText() == null) {
+                            continue;
+                        }
+
+                        searchedSteps++;
+                        hudson.console.AnnotatedLargeText<? extends FlowNode> logText = la.getLogText();
+                        long logLen = Math.max(0L, logText.length());
+                        if (logLen == 0L) {
+                            continue;
+                        }
+
+                        long bytesToRead = Math.min(logLen, Math.min(MAX_SEARCH_STEP_BYTES, MAX_SEARCH_TOTAL_BYTES - totalBytesRead));
+                        long startByte = (logLen > bytesToRead) ? (logLen - bytesToRead) : 0L;
+                        String rawLog = readLogSliceUtf8(logText, startByte, bytesToRead);
+                        totalBytesRead += Math.max(0L, bytesToRead);
+                        if (rawLog.isEmpty()) {
+                            continue;
+                        }
+
+                        boolean hitLimit = searchSingleLogText(
+                                rawLog,
+                                q,
+                                compiledPattern,
+                                isCaseSensitive,
+                                stage,
+                                entry.parentStageName,
+                                step,
+                                limit,
+                                matchesArr);
+                        if (hitLimit) {
+                            truncated = true;
+                            break outer;
+                        }
+                    }
+                }
+            }
+        }
+
+        JSONObject resp = new JSONObject();
+        resp.put("status", "ok");
+        resp.put("query", q);
+        resp.put("regex", useRegex);
+        resp.put("caseSensitive", isCaseSensitive);
+        resp.put("totalMatches", matchesArr.size());
+        resp.put("truncated", truncated);
+        resp.put("byteCapReached", byteCapReached);
+        resp.put("searchedStages", searchedStages);
+        resp.put("searchedSteps", searchedSteps);
+        resp.put("durationMillis", Math.max(0L, System.currentTimeMillis() - searchStartMs));
+        resp.put("matches", matchesArr);
+        rsp.getWriter().write(resp.toString());
+    }
+
+    private static void collectSearchableStages(
+            List<StageModel> stages,
+            String parentName,
+            String filterStageId,
+            List<SearchableStageEntry> out) {
+        if (stages == null) {
+            return;
+        }
+        for (StageModel st : stages) {
+            if (st == null) {
+                continue;
+            }
+            boolean hasChildren = st.getChildren() != null && !st.getChildren().isEmpty();
+            boolean matchesFilter = (filterStageId == null || filterStageId.trim().isEmpty()
+                    || filterStageId.equals(st.getId()));
+            if (hasChildren) {
+                String nextParent = st.getName() != null ? st.getName() : parentName;
+                if (matchesFilter && filterStageId != null && !filterStageId.trim().isEmpty()) {
+                    // User scoped search to a parallel parent: include all its nested leaf branches
+                    collectSearchableStages(st.getChildren(), nextParent, null, out);
+                } else {
+                    collectSearchableStages(st.getChildren(), nextParent, filterStageId, out);
+                }
+            } else if (matchesFilter) {
+                out.add(new SearchableStageEntry(st, parentName));
+            }
+        }
+    }
+
+    private static String readLogSliceUtf8(
+            hudson.console.AnnotatedLargeText<? extends FlowNode> logText,
+            long startByte,
+            long maxBytes) {
+        try {
+            int initCap = (int) Math.min(65536L, Math.max(256L, maxBytes));
+            ByteArrayOutputStream baos = new ByteArrayOutputStream(initCap);
+            OutputStream capped = new OutputStream() {
+                private long written = 0L;
+
+                @Override
+                public void write(int b) {
+                    if (written < maxBytes) {
+                        baos.write(b);
+                        written++;
+                    }
+                }
+
+                @Override
+                public void write(byte[] b, int off, int len) {
+                    if (written >= maxBytes || len <= 0) {
+                        return;
+                    }
+                    int allow = (int) Math.min(len, maxBytes - written);
+                    baos.write(b, off, allow);
+                    written += allow;
+                }
+            };
+            long written = logText.writeLogTo(startByte, capped);
+            if (written < 0L) {
+                return "";
+            }
+            return new String(baos.toByteArray(), StandardCharsets.UTF_8);
+        } catch (Throwable ignored) {
+            return "";
+        }
+    }
+
+    static String stripLogAnsiAndNotes(String text) {
+        if (text == null || text.isEmpty()) {
+            return "";
+        }
+        return ANSI_AND_CONSOLE_NOTE_PATTERN.matcher(text).replaceAll("");
+    }
+
+    static boolean searchSingleLogText(
+            String rawLog,
+            String query,
+            Pattern compiledPattern,
+            boolean caseSensitive,
+            StageModel stage,
+            String parentStageName,
+            StepModel step,
+            int maxMatches,
+            JSONArray matchesOut) {
+        if (rawLog == null || rawLog.isEmpty() || matchesOut.size() >= maxMatches) {
+            return matchesOut.size() >= maxMatches;
+        }
+        String cleaned = stripLogAnsiAndNotes(rawLog);
+        String[] lines = cleaned.split("\\r?\\n", -1);
+        String needle = caseSensitive ? query : query.toLowerCase(java.util.Locale.ROOT);
+
+        for (int i = 0; i < lines.length; i++) {
+            String line = lines[i];
+            if (line.isEmpty()) {
+                continue;
+            }
+            int matchStart = -1;
+            int matchLen = 0;
+
+            if (compiledPattern != null) {
+                Matcher m = compiledPattern.matcher(line);
+                if (m.find()) {
+                    matchStart = m.start();
+                    matchLen = Math.max(1, m.end() - m.start());
+                }
+            } else {
+                String haystack = caseSensitive ? line : line.toLowerCase(java.util.Locale.ROOT);
+                matchStart = haystack.indexOf(needle);
+                if (matchStart >= 0) {
+                    matchLen = needle.length();
+                }
+            }
+
+            if (matchStart >= 0) {
+                String snippet = line;
+                int adjStart = matchStart;
+                if (snippet.length() > MAX_SNIPPET_LINE_LEN) {
+                    int winStart = Math.max(0, matchStart - 100);
+                    int winEnd = Math.min(snippet.length(), winStart + MAX_SNIPPET_LINE_LEN);
+                    String prefix = winStart > 0 ? "\u2026" : "";
+                    String suffix = winEnd < snippet.length() ? "\u2026" : "";
+                    snippet = prefix + snippet.substring(winStart, winEnd) + suffix;
+                    adjStart = (matchStart - winStart) + prefix.length();
+                }
+
+                String ctxBefore = (i > 0) ? truncateContextLine(lines[i - 1]) : "";
+                String ctxAfter = (i + 1 < lines.length) ? truncateContextLine(lines[i + 1]) : "";
+
+                JSONObject mObj = new JSONObject();
+                mObj.put("stageId", stage != null ? stage.getId() : "");
+                mObj.put("stageName", stage != null && stage.getName() != null ? stage.getName() : "");
+                mObj.put("stageStatus", stage != null && stage.getStatus() != null ? stage.getStatus() : "SUCCESS");
+                if (parentStageName != null && !parentStageName.isEmpty()) {
+                    mObj.put("parentStageName", parentStageName);
+                }
+                mObj.put("stepId", step != null ? step.getId() : "");
+                String stepLabel = step != null && step.getDisplayName() != null && !step.getDisplayName().isEmpty()
+                        ? step.getDisplayName()
+                        : (step != null && step.getName() != null ? step.getName() : "Step");
+                mObj.put("stepName", stepLabel);
+                mObj.put("stepStatus", step != null && step.getStatus() != null ? step.getStatus() : "SUCCESS");
+                mObj.put("lineNumber", i + 1);
+                mObj.put("lineText", EncodingUtils.fixMojibake(snippet));
+                mObj.put("matchStart", adjStart);
+                mObj.put("matchLength", Math.min(matchLen, Math.max(0, snippet.length() - adjStart)));
+                mObj.put("contextBefore", EncodingUtils.fixMojibake(ctxBefore));
+                mObj.put("contextAfter", EncodingUtils.fixMojibake(ctxAfter));
+                matchesOut.add(mObj);
+
+                if (matchesOut.size() >= maxMatches) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    private static String truncateContextLine(String line) {
+        if (line == null) {
+            return "";
+        }
+        String trimmed = line.trim();
+        if (trimmed.length() > 200) {
+            return trimmed.substring(0, 200) + "\u2026";
+        }
+        return trimmed;
     }
 
     /**
