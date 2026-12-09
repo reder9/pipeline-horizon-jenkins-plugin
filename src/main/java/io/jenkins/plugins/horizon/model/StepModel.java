@@ -16,6 +16,8 @@ public class StepModel {
     private int depth;
     private String parentStepId;
     private int childStepsCount;
+    private String subStageId;
+    private String subStageName;
 
     public StepModel() {
     }
@@ -158,5 +160,21 @@ public class StepModel {
 
     public void setChildStepsCount(int childStepsCount) {
         this.childStepsCount = childStepsCount;
+    }
+
+    public String getSubStageId() {
+        return subStageId;
+    }
+
+    public void setSubStageId(String subStageId) {
+        this.subStageId = subStageId;
+    }
+
+    public String getSubStageName() {
+        return subStageName;
+    }
+
+    public void setSubStageName(String subStageName) {
+        this.subStageName = subStageName;
     }
 }

@@ -23,6 +23,7 @@ public class StageModel {
     private List<ArtifactModel> artifacts = new ArrayList<>();
     private List<StepModel> steps = new ArrayList<>();
     private List<StageModel> children = new ArrayList<>();
+    private List<SubStageModel> subStages = new ArrayList<>();
     private Long avgDurationMillis;
     private Double variancePercent;
     private String formattedVariance;
@@ -303,5 +304,13 @@ public class StageModel {
 
     public void setMatrixShortAxes(String matrixShortAxes) {
         this.matrixShortAxes = matrixShortAxes;
+    }
+
+    public List<SubStageModel> getSubStages() {
+        return subStages;
+    }
+
+    public void setSubStages(List<SubStageModel> subStages) {
+        this.subStages = subStages != null ? subStages : new ArrayList<>();
     }
 }

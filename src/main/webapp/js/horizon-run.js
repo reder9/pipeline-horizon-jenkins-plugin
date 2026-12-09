@@ -1,11 +1,18 @@
+                var _hAppEl = (typeof document !== 'undefined') ? document.getElementById('horizon-run-app') : null;
+                var _hDs = (_hAppEl && _hAppEl.dataset) ? _hAppEl.dataset : {};
                 var _hCfg = window.HORIZON_CONFIG || {};
-var runBaseUrl = _hCfg.runBaseUrl || '';
-if (!runBaseUrl.endsWith("/")) runBaseUrl += "/";
-var jobBaseUrl = _hCfg.jobBaseUrl || '';
-if (!jobBaseUrl.endsWith("/")) jobBaseUrl += "/";
-var appRootUrl = _hCfg.appRootUrl || '/';
-if (!appRootUrl.endsWith("/")) appRootUrl += "/";
-var horizonBaseUrl = runBaseUrl + "horizon/";
+                var _inferredRunBase = '';
+                if (typeof window !== 'undefined' && window.location && window.location.pathname) {
+                    var _hIdx = window.location.pathname.indexOf('/horizon');
+                    if (_hIdx > 0) _inferredRunBase = window.location.pathname.slice(0, _hIdx + 1);
+                }
+                var runBaseUrl = _hCfg.runBaseUrl || _hDs.runBaseUrl || _inferredRunBase || '';
+                if (!runBaseUrl.endsWith("/")) runBaseUrl += "/";
+                var jobBaseUrl = _hCfg.jobBaseUrl || _hDs.jobBaseUrl || '';
+                if (!jobBaseUrl.endsWith("/")) jobBaseUrl += "/";
+                var appRootUrl = _hCfg.appRootUrl || _hDs.appRootUrl || '/';
+                if (!appRootUrl.endsWith("/")) appRootUrl += "/";
+                var horizonBaseUrl = runBaseUrl + "horizon/";
 
                 var graphData = null;
                 var selectedStageId = null;
@@ -24,6 +31,353 @@ var horizonBaseUrl = runBaseUrl + "horizon/";
                 var maxStageDuration = 0;
                 var currentActiveInputIndex = 0;
                 var currentTestsFilter = 'ALL';
+                var HIGH_FANOUT_THRESHOLD = 16;
+                var HIGH_FANOUT_MAX_PINNED = 6;
+                var parallelStackViewState = {};
+                var parallelStackChildrenCache = {};
+
+                function middleEllipsis(text, maxLen) {
+                    if (text === null || text === undefined) return '';
+                    var str = String(text);
+                    var limit = maxLen || 32;
+                    if (str.length <= limit || limit < 7) return str;
+                    var avail = limit - 1;
+                    var headLen = Math.ceil(avail * 0.56);
+                    var tailLen = avail - headLen;
+                    var head = str.slice(0, headLen).replace(/\s+$/, '');
+                    var tail = str.slice(str.length - tailLen).replace(/^\s+/, '');
+                    return head + '\u2026' + tail;
+                }
+
+                function getFirstSelectableLeafStage(stage) {
+                    if (!stage) return null;
+                    if (stage.children && stage.children.length > 0) {
+                        for (var i = 0; i < stage.children.length; i++) {
+                            var leaf = getFirstSelectableLeafStage(stage.children[i]);
+                            if (leaf) return leaf;
+                        }
+                    }
+                    return stage;
+                }
+
+                function getStagePriorityRank(stage) {
+                    var st = (stage && stage.status ? stage.status : 'SUCCESS').toUpperCase();
+                    if (st === 'FAILED' || st === 'FAILURE') return 0;
+                    if (st === 'PAUSED_INPUT' || (stage && stage.pausedForInput)) return 1;
+                    if (st === 'UNSTABLE') return 2;
+                    if (st === 'IN_PROGRESS') return 3;
+                    if (st === 'ABORTED') return 4;
+                    return 9;
+                }
+
+                function isAttentionStageStatus(stage) {
+                    var st = (stage && stage.status ? stage.status : '').toUpperCase();
+                    return st === 'FAILED' || st === 'FAILURE' || st === 'UNSTABLE' ||
+                        st === 'ABORTED' || st === 'PAUSED_INPUT' || !!(stage && stage.pausedForInput);
+                }
+
+                function isRunningStageStatus(stage) {
+                    var st = (stage && stage.status ? stage.status : '').toUpperCase();
+                    return st === 'IN_PROGRESS' || st === 'PAUSED_INPUT' || !!(stage && stage.pausedForInput);
+                }
+
+                function partitionHighFanoutBranches(children, opts) {
+                    var list = Array.isArray(children) ? children : [];
+                    var options = opts || {};
+                    var threshold = (typeof options.threshold === 'number') ? options.threshold : HIGH_FANOUT_THRESHOLD;
+                    var maxPinned = (typeof options.maxPinned === 'number') ? options.maxPinned : HIGH_FANOUT_MAX_PINNED;
+                    var query = (options.query || '').trim().toLowerCase();
+                    var statusFilter = options.statusFilter || 'all';
+                    var expandedAll = !!options.expandedAll;
+
+                    var filtered = [];
+                    for (var i = 0; i < list.length; i++) {
+                        var b = list[i];
+                        if (!b) continue;
+                        if (statusFilter === 'attention' && !isAttentionStageStatus(b)) continue;
+                        if (statusFilter === 'running' && !isRunningStageStatus(b)) continue;
+                        if (query) {
+                            var hay = [b.name, b.branchName, b.matrixCell, b.matrixShortAxes, b.agent]
+                                .filter(Boolean).join(' ').toLowerCase();
+                            if (hay.indexOf(query) === -1) continue;
+                        }
+                        filtered.push(b);
+                    }
+
+                    var isHighFanout = list.length > threshold;
+                    if (!isHighFanout || expandedAll) {
+                        return {
+                            isHighFanout: isHighFanout,
+                            isHeatmapMode: false,
+                            pinned: filtered,
+                            tiles: [],
+                            totalCount: list.length,
+                            filteredCount: filtered.length
+                        };
+                    }
+
+                    var slowestId = null;
+                    var slowestDur = 0;
+                    for (var s = 0; s < filtered.length; s++) {
+                        var candidate = filtered[s];
+                        var cStat = (candidate.status || '').toUpperCase();
+                        var cSkipped = cStat.indexOf('SKIPPED') !== -1 || cStat === 'NOT_EXECUTED';
+                        var cDur = candidate.durationMillis || 0;
+                        if (!cSkipped && cDur >= 500 && cDur > slowestDur) {
+                            slowestDur = cDur;
+                            slowestId = candidate.id;
+                        }
+                    }
+
+                    var priorityCandidates = [];
+                    for (var p = 0; p < filtered.length; p++) {
+                        var item = filtered[p];
+                        var rank = getStagePriorityRank(item);
+                        if (rank < 9) {
+                            priorityCandidates.push({ item: item, rank: rank, idx: p });
+                        }
+                    }
+                    priorityCandidates.sort(function(a, b) {
+                        if (a.rank !== b.rank) return a.rank - b.rank;
+                        return a.idx - b.idx;
+                    });
+
+                    var pinnedIds = {};
+                    var pinned = [];
+                    for (var k = 0; k < priorityCandidates.length && pinned.length < maxPinned; k++) {
+                        var pItem = priorityCandidates[k].item;
+                        pinned.push(pItem);
+                        pinnedIds[pItem.id] = true;
+                    }
+                    if (slowestId && !pinnedIds[slowestId] && pinned.length < maxPinned) {
+                        for (var sl = 0; sl < filtered.length; sl++) {
+                            if (filtered[sl].id === slowestId) {
+                                pinned.push(filtered[sl]);
+                                pinnedIds[slowestId] = true;
+                                break;
+                            }
+                        }
+                    }
+
+                    var tiles = [];
+                    for (var t = 0; t < filtered.length; t++) {
+                        if (!pinnedIds[filtered[t].id]) {
+                            tiles.push(filtered[t]);
+                        }
+                    }
+
+                    return {
+                        isHighFanout: true,
+                        isHeatmapMode: true,
+                        pinned: pinned,
+                        tiles: tiles,
+                        totalCount: list.length,
+                        filteredCount: filtered.length
+                    };
+                }
+
+                function renderParallelBranchItem(child, parentStage, parentParallelDur) {
+                    if (child && child.children && child.children.length > 0) {
+                        var subChildren = hideSkipped
+                            ? child.children.filter(function(c) { return !(c.status && c.status.indexOf('SKIPPED') !== -1); })
+                            : child.children;
+                        if (subChildren.length === 0) subChildren = child.children;
+                        var subStatus = (child.status || 'SUCCESS').toUpperCase();
+                        var subDur = child.durationMillis || 0;
+                        for (var sc = 0; sc < subChildren.length; sc++) {
+                            if ((subChildren[sc].durationMillis || 0) > subDur) {
+                                subDur = subChildren[sc].durationMillis || 0;
+                            }
+                        }
+                        var subDotCls = 'dot-success';
+                        if (subStatus === 'FAILED' || subStatus === 'FAILURE') subDotCls = 'dot-failed';
+                        else if (subStatus === 'UNSTABLE') subDotCls = 'dot-unstable';
+                        else if (subStatus === 'IN_PROGRESS') subDotCls = 'dot-in-progress';
+                        else if (subStatus === 'PAUSED_INPUT') subDotCls = 'dot-paused-input';
+                        else if (subStatus.indexOf('SKIPPED') !== -1 || subStatus === 'NOT_EXECUTED') subDotCls = 'dot-skipped';
+
+                        var h = '<div class="parallel-sub-group status-' + subStatus + '" data-status="' + subStatus + '">';
+                        h += '<div class="parallel-sub-group-header" data-phase1-action="toggle-subgroup" role="button" tabindex="0" aria-expanded="true" title="' + escapeHtml(child.name + ' (' + subChildren.length + ' nested branches)') + '">';
+                        h += '<div class="parallel-sub-group-title">';
+                        h += '<span class="stage-picker-dot ' + subDotCls + '" aria-hidden="true"></span>';
+                        h += '<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" aria-hidden="true" style="flex-shrink:0;"><circle cx="6" cy="12" r="3"/><circle cx="18" cy="6" r="3"/><circle cx="18" cy="18" r="3"/><path d="M8.5 10.5L15.5 7.5"/><path d="M8.5 13.5L15.5 16.5"/></svg>';
+                        h += '<span class="parallel-sub-group-name">' + escapeHtml(middleEllipsis(child.name, 26)) + '</span>';
+                        h += '</div>';
+                        h += '<div class="parallel-sub-group-meta">';
+                        h += '<span class="parallel-sub-group-count">' + subChildren.length + '</span>';
+                        if (subDur > 0) {
+                            h += '<span class="parallel-sub-group-dur">' + formatDuration(subDur) + '</span>';
+                        }
+                        h += '<svg class="parallel-sub-group-chevron" width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>';
+                        h += '</div>';
+                        h += '</div>';
+                        h += '<div class="parallel-sub-group-grid">';
+                        for (var si = 0; si < subChildren.length; si++) {
+                            h += renderParallelBranchItem(subChildren[si], child, subDur);
+                        }
+                        h += '</div>';
+                        h += '</div>';
+                        return h;
+                    }
+                    return renderStageCard(child, parentStage, parentParallelDur);
+                }
+
+                window.toggleParallelSubGroup = function(triggerEl, ev) {
+                    if (ev) {
+                        if (ev.stopPropagation) ev.stopPropagation();
+                        if (ev.preventDefault) ev.preventDefault();
+                    }
+                    var group = triggerEl.closest('.parallel-sub-group');
+                    if (!group) return;
+                    var collapsed = group.classList.toggle('is-collapsed');
+                    triggerEl.setAttribute('aria-expanded', collapsed ? 'false' : 'true');
+                    scheduleDrawFlowConnectors();
+                };
+
+                function renderHeatmapTile(stage, parentStage, parentParallelDur) {
+                    var status = (stage.status || 'SUCCESS').toUpperCase();
+                    var isSelected = (selectedStageId === stage.id);
+                    var displayRaw = (stage.matrix && stage.matrixShortAxes) ? stage.matrixShortAxes : (stage.name || 'Branch');
+                    var displayName = middleEllipsis(displayRaw, 22);
+                    var durStr = formatDuration(stage.durationMillis || 0);
+                    var tipParts = [stage.name || displayRaw, status];
+                    if (stage.matrixCell && stage.matrixCell !== stage.name) tipParts.push(stage.matrixCell);
+                    if (stage.durationMillis > 0) tipParts.push(durStr);
+                    if (stage.agent) tipParts.push('Agent: ' + stage.agent);
+                    var fullTip = tipParts.join(' \u00b7 ');
+                    var dotCls = 'dot-success';
+                    if (status === 'FAILED' || status === 'FAILURE') dotCls = 'dot-failed';
+                    else if (status === 'UNSTABLE') dotCls = 'dot-unstable';
+                    else if (status === 'IN_PROGRESS') dotCls = 'dot-in-progress';
+                    else if (status === 'PAUSED_INPUT') dotCls = 'dot-paused-input';
+                    else if (status === 'ABORTED' || status.indexOf('SKIPPED') !== -1 || status === 'NOT_EXECUTED') dotCls = 'dot-skipped';
+
+                    return '<button type="button" id="stage-card-' + stage.id + '" data-stage-id="' + escapeHtml(stage.id) + '" data-phase1-action="select-stage" data-status="' + status + '" class="parallel-heatmap-tile status-' + status + (isSelected ? ' selected' : '') + '" aria-pressed="' + (isSelected ? 'true' : 'false') + '" aria-label="' + escapeHtml(fullTip) + '" title="' + escapeHtml(fullTip) + '">' +
+                        '<span class="stage-picker-dot ' + dotCls + '" aria-hidden="true"></span>' +
+                        '<span class="parallel-heatmap-tile-name">' + escapeHtml(displayName) + '</span>' +
+                        '<span class="parallel-heatmap-tile-dur">' + durStr + '</span>' +
+                        '</button>';
+                }
+
+                function buildParallelFanoutToolbarHtml(stackId, children, state, failedCount, runningCount, isMatrixStack) {
+                    var safeId = escapeHtml(stackId);
+                    var noun = isMatrixStack ? 'cells' : 'branches';
+                    var html = '<div class="parallel-fanout-bar" data-phase1-stop="1">';
+                    html += '<div class="parallel-fanout-search-wrap">';
+                    html += '<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>';
+                    html += '<input type="text" class="parallel-fanout-search" id="parallel-fanout-search-' + safeId + '" data-phase1-input="fanout-search" data-stack-id="' + safeId + '" value="' + escapeHtml(state.query || '') + '" placeholder="Filter ' + children.length + ' ' + noun + '..." aria-label="Filter ' + children.length + ' ' + noun + '"/>';
+                    html += '</div>';
+                    html += '<div class="parallel-fanout-controls">';
+                    html += '<button type="button" class="parallel-fanout-pill' + (state.statusFilter === 'all' ? ' active' : '') + '" data-phase1-action="fanout-filter" data-stack-id="' + safeId + '" data-filter="all">All</button>';
+                    if (failedCount > 0) {
+                        html += '<button type="button" class="parallel-fanout-pill pill-attention' + (state.statusFilter === 'attention' ? ' active' : '') + '" data-phase1-action="fanout-filter" data-stack-id="' + safeId + '" data-filter="attention">Attention (' + failedCount + ')</button>';
+                    }
+                    if (runningCount > 0) {
+                        html += '<button type="button" class="parallel-fanout-pill pill-running' + (state.statusFilter === 'running' ? ' active' : '') + '" data-phase1-action="fanout-filter" data-stack-id="' + safeId + '" data-filter="running">Running (' + runningCount + ')</button>';
+                    }
+                    html += '<button type="button" class="parallel-fanout-mode-btn" id="parallel-fanout-mode-' + safeId + '" data-phase1-action="fanout-toggle-mode" data-stack-id="' + safeId + '" title="' + (state.expandedAll ? 'Switch back to compact heatmap mode' : 'Expand all ' + children.length + ' full cards') + '">';
+                    html += '<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/></svg>';
+                    html += '<span>' + (state.expandedAll ? 'Heatmap' : ('Show all ' + children.length)) + '</span>';
+                    html += '</button>';
+                    html += '</div>';
+                    html += '</div>';
+                    return html;
+                }
+
+                function renderParallelFanoutBodyHtml(stackId, parentStage, children, parallelDur, state) {
+                    var part = partitionHighFanoutBranches(children, {
+                        query: state.query,
+                        statusFilter: state.statusFilter,
+                        expandedAll: state.expandedAll
+                    });
+
+                    if (part.filteredCount === 0) {
+                        return '<div class="parallel-fanout-empty">No branches match the current filter.</div>';
+                    }
+
+                    if (!part.isHeatmapMode) {
+                        var gridCols = (part.pinned.length >= 12) ? 3 : ((part.pinned.length >= 5) ? 2 : 1);
+                        var allHtml = '<div class="parallel-cards-grid cols-' + gridCols + '">';
+                        for (var a = 0; a < part.pinned.length; a++) {
+                            allHtml += renderParallelBranchItem(part.pinned[a], parentStage, parallelDur);
+                        }
+                        allHtml += '</div>';
+                        return allHtml;
+                    }
+
+                    var html = '';
+                    if (part.pinned.length > 0) {
+                        var pinCols = (part.pinned.length >= 4) ? 3 : ((part.pinned.length >= 2) ? 2 : 1);
+                        html += '<div class="parallel-pinned-section">';
+                        html += '<div class="parallel-fanout-section-label">Priority branches (' + part.pinned.length + ')</div>';
+                        html += '<div class="parallel-cards-grid cols-' + pinCols + '">';
+                        for (var p = 0; p < part.pinned.length; p++) {
+                            html += renderParallelBranchItem(part.pinned[p], parentStage, parallelDur);
+                        }
+                        html += '</div>';
+                        html += '</div>';
+                    }
+
+                    if (part.tiles.length > 0) {
+                        html += '<div class="parallel-heatmap-section">';
+                        html += '<div class="parallel-fanout-section-label">' + (part.pinned.length > 0 ? ('Remaining ' + part.tiles.length + ' branches') : (part.tiles.length + ' branches')) + ' \u2014 click any tile to inspect</div>';
+                        html += '<div class="parallel-heatmap-grid">';
+                        for (var t = 0; t < part.tiles.length; t++) {
+                            var tileStage = part.tiles[t];
+                            if (tileStage.children && tileStage.children.length > 0) {
+                                html += renderParallelBranchItem(tileStage, parentStage, parallelDur);
+                            } else {
+                                html += renderHeatmapTile(tileStage, parentStage, parallelDur);
+                            }
+                        }
+                        html += '</div>';
+                        html += '</div>';
+                    }
+                    return html;
+                }
+
+                function refreshParallelFanoutBody(stackId) {
+                    var cached = parallelStackChildrenCache[stackId];
+                    var body = document.getElementById('parallel-fanout-body-' + stackId);
+                    if (!cached || !body) return;
+                    var state = parallelStackViewState[stackId] || { expandedAll: false, query: '', statusFilter: 'all' };
+                    body.innerHTML = renderParallelFanoutBodyHtml(stackId, cached.stage, cached.children, cached.parallelDur, state);
+                    scheduleDrawFlowConnectors();
+                }
+
+                window.onParallelFanoutSearch = function(stackId, value) {
+                    var state = parallelStackViewState[stackId] || { expandedAll: false, query: '', statusFilter: 'all' };
+                    state.query = value || '';
+                    parallelStackViewState[stackId] = state;
+                    refreshParallelFanoutBody(stackId);
+                };
+
+                window.setParallelFanoutStatusFilter = function(stackId, filterMode, triggerEl) {
+                    var state = parallelStackViewState[stackId] || { expandedAll: false, query: '', statusFilter: 'all' };
+                    state.statusFilter = filterMode || 'all';
+                    parallelStackViewState[stackId] = state;
+                    if (triggerEl && triggerEl.parentElement) {
+                        var pills = triggerEl.parentElement.querySelectorAll('.parallel-fanout-pill');
+                        for (var i = 0; i < pills.length; i++) {
+                            pills[i].classList.toggle('active', pills[i].getAttribute('data-filter') === state.statusFilter);
+                        }
+                    }
+                    refreshParallelFanoutBody(stackId);
+                };
+
+                window.toggleParallelFanoutMode = function(stackId, triggerEl) {
+                    var state = parallelStackViewState[stackId] || { expandedAll: false, query: '', statusFilter: 'all' };
+                    state.expandedAll = !state.expandedAll;
+                    parallelStackViewState[stackId] = state;
+                    var cached = parallelStackChildrenCache[stackId];
+                    var total = cached && cached.children ? cached.children.length : 0;
+                    if (triggerEl) {
+                        var span = triggerEl.querySelector('span');
+                        if (span) span.textContent = state.expandedAll ? 'Heatmap' : ('Show all ' + total);
+                        triggerEl.title = state.expandedAll ? 'Switch back to compact heatmap mode' : ('Expand all ' + total + ' full cards');
+                    }
+                    refreshParallelFanoutBody(stackId);
+                };
 
                 var ICON_SERVER = '<svg aria-hidden="true" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-1px; margin-right:3px; flex-shrink:0;"><rect x="2" y="2" width="20" height="8" rx="2" ry="2"></rect><rect x="2" y="14" width="20" height="8" rx="2" ry="2"></rect><line x1="6" y1="6" x2="6.01" y2="6"></line><line x1="6" y1="18" x2="6.01" y2="18"></line></svg>';
                 var ICON_SLIDERS = '<svg aria-hidden="true" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-1px; margin-right:3px; flex-shrink:0;"><line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/><line x1="1" y1="14" x2="7" y2="14"/><line x1="9" y1="8" x2="15" y2="8"/><line x1="17" y1="16" x2="23" y2="16"/></svg>';
@@ -2513,15 +2867,17 @@ var horizonBaseUrl = runBaseUrl + "horizon/";
                 function getAllStagesFlat(stages) {
                     var flat = [];
                     if (!stages || !stages.length) return flat;
-                    for (var i = 0; i < stages.length; i++) {
-                        var s = stages[i];
-                        flat.push(s);
-                        if (s.children && s.children.length) {
-                            for (var c = 0; c < s.children.length; c++) {
-                                flat.push(s.children[c]);
+                    function walk(list) {
+                        for (var i = 0; i < list.length; i++) {
+                            var s = list[i];
+                            if (!s) continue;
+                            flat.push(s);
+                            if (s.children && s.children.length) {
+                                walk(s.children);
                             }
                         }
                     }
+                    walk(stages);
                     return flat;
                 }
 
@@ -3024,13 +3380,28 @@ var horizonBaseUrl = runBaseUrl + "horizon/";
                     }
                     scanStageDurations(data.stages);
 
+                    function filterVisibleChildren(children) {
+                        if (!children || !children.length) return [];
+                        var out = [];
+                        for (var ci = 0; ci < children.length; ci++) {
+                            var ch = children[ci];
+                            if (ch.children && ch.children.length > 0) {
+                                var subVis = filterVisibleChildren(ch.children);
+                                if (subVis.length > 0 || !hideSkipped) {
+                                    out.push(ch);
+                                }
+                            } else if (!hideSkipped || !(ch.status && ch.status.indexOf("SKIPPED") !== -1)) {
+                                out.push(ch);
+                            }
+                        }
+                        return out;
+                    }
+
                     var visibleColumns = [];
                     for (var i = 0; i < data.stages.length; i++) {
                         var stage = data.stages[i];
                         if (stage.children && stage.children.length > 0) {
-                            var visibleChildren = hideSkipped
-                                ? stage.children.filter(function(c) { return !(c.status && c.status.indexOf("SKIPPED") !== -1); })
-                                : stage.children;
+                            var visibleChildren = filterVisibleChildren(stage.children);
                             if (visibleChildren.length > 0) {
                                 visibleColumns.push({
                                     isParallel: true,
@@ -3148,7 +3519,7 @@ var horizonBaseUrl = runBaseUrl + "horizon/";
                             } else {
                                 html += '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" style="vertical-align:-1px; flex-shrink:0;"><circle cx="6" cy="12" r="3"/><circle cx="18" cy="6" r="3"/><circle cx="18" cy="18" r="3"/><path d="M8.5 10.5L15.5 7.5"/><path d="M8.5 13.5L15.5 16.5"/></svg>';
                             }
-                            html += '<span class="parallel-label-name" title="' + cleanParallelName.replace(/"/g, '&quot;') + '">' + cleanParallelName + '</span>';
+                            html += '<span class="parallel-label-name" title="' + escapeHtml(cleanParallelName) + '">' + escapeHtml(middleEllipsis(cleanParallelName, 32)) + '</span>';
                             if (isMatrixStack) {
                                 html += '<span class="parallel-matrix-badge">MATRIX</span>';
                             }
@@ -3205,12 +3576,28 @@ var horizonBaseUrl = runBaseUrl + "horizon/";
                             html += '</div>';
                             html += '</div>';
 
-                            var gridCols = (col.children.length >= 12) ? 3 : ((col.children.length >= 5) ? 2 : 1);
-                            html += '<div class="parallel-cards-grid cols-' + gridCols + '">';
-                            for (var c = 0; c < col.children.length; c++) {
-                                html += renderStageCard(col.children[c], col.stage, parallelDur);
+                            var stackId = (col.stage && col.stage.id) ? String(col.stage.id) : ('col-' + i);
+                            parallelStackChildrenCache[stackId] = {
+                                stage: col.stage,
+                                children: col.children,
+                                parallelDur: parallelDur,
+                                isMatrix: isMatrixStack
+                            };
+                            if (col.children.length > HIGH_FANOUT_THRESHOLD) {
+                                var fState = parallelStackViewState[stackId] || { expandedAll: false, query: '', statusFilter: 'all' };
+                                parallelStackViewState[stackId] = fState;
+                                html += buildParallelFanoutToolbarHtml(stackId, col.children, fState, parallelFailedCount, parallelRunningCount, isMatrixStack);
+                                html += '<div class="parallel-fanout-body" id="parallel-fanout-body-' + stackId + '">';
+                                html += renderParallelFanoutBodyHtml(stackId, col.stage, col.children, parallelDur, fState);
+                                html += '</div>';
+                            } else {
+                                var gridCols = (col.children.length >= 12) ? 3 : ((col.children.length >= 5) ? 2 : 1);
+                                html += '<div class="parallel-cards-grid cols-' + gridCols + '">';
+                                for (var c = 0; c < col.children.length; c++) {
+                                    html += renderParallelBranchItem(col.children[c], col.stage, parallelDur);
+                                }
+                                html += '</div>';
                             }
-                            html += '</div>';
                             html += '</div></div>';
                         } else {
                             html += '<div class="stage-column">';
@@ -3293,7 +3680,7 @@ var horizonBaseUrl = runBaseUrl + "horizon/";
                                 }
                             } else if (visibleColumns.length > 0) {
                                 var firstCol = visibleColumns[0];
-                                var firstStage = firstCol.isParallel ? firstCol.children[0] : firstCol.stage;
+                                var firstStage = firstCol.isParallel ? getFirstSelectableLeafStage(firstCol.children[0]) : firstCol.stage;
                                 selectStage(firstStage.id, true);
                             }
                         } else {
@@ -3305,7 +3692,7 @@ var horizonBaseUrl = runBaseUrl + "horizon/";
                                 selectStage(selectedStageId, true, null, null, true);
                             } else if (visibleColumns.length > 0) {
                                 var firstCol = visibleColumns[0];
-                                var firstStage = firstCol.isParallel ? firstCol.children[0] : firstCol.stage;
+                                var firstStage = firstCol.isParallel ? getFirstSelectableLeafStage(firstCol.children[0]) : firstCol.stage;
                                 selectStage(firstStage.id, true);
                             }
                         }
@@ -3367,7 +3754,7 @@ var horizonBaseUrl = runBaseUrl + "horizon/";
                         }
                         html += '<button type="button" class="graph-min-pill' + (isSel ? ' is-selected' : '') + '" id="graph-min-pill-' + st.id + '" onclick="selectStage(\'' + st.id + '\')" title="' + escapeHtml(st.name + ' (' + stat + (durFmt ? ', ' + durFmt : '') + ')') + '">';
                         html += '<span class="stage-picker-dot ' + dotCls + '" aria-hidden="true"></span>';
-                        html += '<span>' + escapeHtml(st.name) + '</span>';
+                        html += '<span>' + escapeHtml(middleEllipsis(st.name, 26)) + '</span>';
                         if (durFmt) {
                             html += '<span class="graph-min-pill-dur">' + durFmt + '</span>';
                         }
@@ -3820,10 +4207,19 @@ var horizonBaseUrl = runBaseUrl + "horizon/";
                         }
                         matrixPillsHtml += '</div>';
                     }
+                    var subStageTooltip = '';
+                    if (stage.subStages && stage.subStages.length >= 2) {
+                        var subLines = [];
+                        for (var ss = 0; ss < stage.subStages.length; ss++) {
+                            var sm = stage.subStages[ss];
+                            subLines.push((ss + 1) + '. ' + (sm.name || 'Sub-stage') + ' (' + (sm.status || 'SUCCESS') + (sm.durationMillis ? (', ' + formatDuration(sm.durationMillis)) : '') + ')');
+                        }
+                        subStageTooltip = 'Sub-stages:\n' + subLines.join('\n');
+                    }
                     var subStageBadge = (stage.branchName && stage.branchName !== stage.name && !isMatrixCell)
-                        ? '<span class="stage-badge-substage" title="Sub-stage flow: ' + escapeHtml(stage.branchName) + '">' + escapeHtml(stage.branchName) + '</span>'
+                        ? '<span class="stage-badge-substage" title="' + escapeHtml(subStageTooltip || ('Sub-stage flow: ' + stage.branchName)) + '">' + escapeHtml(middleEllipsis(stage.branchName, 38)) + '</span>'
                         : (isMultiStageMatrixCell
-                            ? '<span class="stage-badge-substage" title="Cell stages: ' + escapeHtml(stage.name) + '">' + escapeHtml(stage.name) + '</span>'
+                            ? '<span class="stage-badge-substage" title="' + escapeHtml(subStageTooltip || ('Cell stages: ' + stage.name)) + '">' + escapeHtml(middleEllipsis(stage.name, 38)) + '</span>'
                             : '');
                     var currentAttr = isSelected ? ' aria-current="step"' : '';
                     var card = '<div id="stage-card-' + stage.id + '" data-status="' + status + '" class="stage-node status-' + status + optionalClass + selectedClass + '" role="button" tabindex="0" aria-pressed="' + (isSelected ? 'true' : 'false') + '"' + currentAttr + ' aria-label="' + a11yLabel.replace(/"/g, '&quot;') + '" onclick="selectStage(\'' + stage.id + '\')" onkeydown="handleStageKeyNav(event, \'' + stage.id + '\')">';
@@ -3834,7 +4230,7 @@ var horizonBaseUrl = runBaseUrl + "horizon/";
                     if (isMultiStageMatrixCell) {
                         card += '<div class="stage-title-wrap">' + matrixPillsHtml + optionalBadge + bottleneckBadge + subStageBadge + '</div>';
                     } else {
-                        card += '<div class="stage-title-wrap"><div class="stage-name" title="' + stage.name.replace(/"/g, '&quot;') + '">' + stage.name + '</div>' + optionalBadge + bottleneckBadge + subStageBadge + matrixPillsHtml + '</div>';
+                        card += '<div class="stage-title-wrap"><div class="stage-name" title="' + escapeHtml(stage.name) + '">' + escapeHtml(middleEllipsis(stage.name, 34)) + '</div>' + optionalBadge + bottleneckBadge + subStageBadge + matrixPillsHtml + '</div>';
                     }
                     card += '<div class="stage-card-actions">';
                     card += '<span class="stage-status-icon" title="Stage status: ' + status + '">' + icon + '</span>';
@@ -3960,12 +4356,12 @@ var horizonBaseUrl = runBaseUrl + "horizon/";
                 }
 
                 function findStage(stages, id) {
+                    if (!stages || !id) return null;
                     for (var i = 0; i < stages.length; i++) {
                         if (stages[i].id === id) return stages[i];
-                        if (stages[i].children) {
-                            for (var c = 0; c < stages[i].children.length; c++) {
-                                if (stages[i].children[c].id === id) return stages[i].children[c];
-                            }
+                        if (stages[i].children && stages[i].children.length > 0) {
+                            var found = findStage(stages[i].children, id);
+                            if (found) return found;
                         }
                     }
                     return null;
@@ -4346,38 +4742,21 @@ var horizonBaseUrl = runBaseUrl + "horizon/";
                     if (!stages || !param) return null;
                     var cleanParam = param.toString().trim().toLowerCase();
                     var slugParam = toSlug(param);
+                    var all = getAllStagesFlat(stages);
 
                     // 1. Exact ID match
-                    for (var i = 0; i < stages.length; i++) {
-                        var s = stages[i];
-                        if (s.id && s.id.toString() === param) return s;
-                        if (s.children) {
-                            for (var c = 0; c < s.children.length; c++) {
-                                if (s.children[c].id && s.children[c].id.toString() === param) return s.children[c];
-                            }
-                        }
+                    for (var i = 0; i < all.length; i++) {
+                        if (all[i].id && all[i].id.toString() === param) return all[i];
                     }
 
                     // 2. Exact Name match (case-insensitive)
-                    for (var i = 0; i < stages.length; i++) {
-                        var s = stages[i];
-                        if (s.name && s.name.toLowerCase() === cleanParam) return s;
-                        if (s.children) {
-                            for (var c = 0; c < s.children.length; c++) {
-                                if (s.children[c].name && s.children[c].name.toLowerCase() === cleanParam) return s.children[c];
-                            }
-                        }
+                    for (var j = 0; j < all.length; j++) {
+                        if (all[j].name && all[j].name.toLowerCase() === cleanParam) return all[j];
                     }
 
                     // 3. Slug Name match
-                    for (var i = 0; i < stages.length; i++) {
-                        var s = stages[i];
-                        if (s.name && toSlug(s.name) === slugParam) return s;
-                        if (s.children) {
-                            for (var c = 0; c < s.children.length; c++) {
-                                if (s.children[c].name && toSlug(s.children[c].name) === slugParam) return s.children[c];
-                            }
-                        }
+                    for (var k = 0; k < all.length; k++) {
+                        if (all[k].name && toSlug(all[k].name) === slugParam) return all[k];
                     }
                     return null;
                 }
@@ -4590,8 +4969,8 @@ var horizonBaseUrl = runBaseUrl + "horizon/";
                             filterStageLogs('');
                         }
                     }
-                    // Update visual highlight and ARIA pressed on flow stage cards
-                    var nodes = document.querySelectorAll('.stage-node');
+                    // Update visual highlight and ARIA pressed on flow stage cards & heatmap tiles
+                    var nodes = document.querySelectorAll('.stage-node, .parallel-heatmap-tile');
                     nodes.forEach(function(n) {
                         n.classList.remove('selected');
                         n.setAttribute('aria-pressed', 'false');
@@ -5149,6 +5528,29 @@ var horizonBaseUrl = runBaseUrl + "horizon/";
                     for (i = 0; i < items.length; i++) {
                         existing[items[i].id.replace('step-item-', '')] = items[i];
                     }
+
+                    // Respect currently folded passing step groups and unrendered chunk tail during 3s live polls
+                    var suppressedIds = {};
+                    if (currentStepDisplayPlan && Array.isArray(currentStepDisplayPlan.entries)) {
+                        for (i = 0; i < currentStepDisplayPlan.entries.length; i++) {
+                            var ent = currentStepDisplayPlan.entries[i];
+                            if (ent.type === 'folded-group' && !expandedFoldedStepGroups[ent.id] && ent.steps) {
+                                for (var fs = 0; fs < ent.steps.length; fs++) {
+                                    suppressedIds[ent.steps[fs].id] = true;
+                                }
+                            } else if (i >= currentStepVisibleLimit) {
+                                if (ent.type === 'step' && ent.step) {
+                                    suppressedIds[ent.step.id] = true;
+                                } else if (ent.type === 'folded-group' && ent.steps) {
+                                    for (var cs = 0; cs < ent.steps.length; cs++) {
+                                        suppressedIds[ent.steps[cs].id] = true;
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    var loaderEl = document.getElementById('step-chunk-loader');
                     var seen = {};
                     var prev = null;
                     for (i = 0; i < stage.steps.length; i++) {
@@ -5159,13 +5561,20 @@ var horizonBaseUrl = runBaseUrl + "horizon/";
                             patchStepItem(step, stage, rt, item);
                             prev = item;
                         } else {
+                            var stUp = (step.status || 'SUCCESS').toUpperCase();
+                            var needsAttention = (stUp === 'FAILED' || stUp === 'FAILURE' || stUp === 'UNSTABLE' || stUp === 'IN_PROGRESS' || stUp === 'PAUSED_INPUT');
+                            if (suppressedIds[step.id] && !needsAttention) {
+                                continue;
+                            }
                             var tmp = document.createElement('div');
                             tmp.innerHTML = buildStepItemHtml(step, stage, rt);
                             var fresh = tmp.firstChild;
-                            if (prev) {
-                                prev.parentNode.insertBefore(fresh, prev.nextSibling);
+                            if (prev && prev.parentNode === container) {
+                                container.insertBefore(fresh, prev.nextSibling);
+                            } else if (loaderEl && loaderEl.parentNode === container) {
+                                container.insertBefore(fresh, loaderEl);
                             } else {
-                                container.insertBefore(fresh, container.firstChild);
+                                container.appendChild(fresh);
                             }
                             prev = fresh;
                         }
@@ -5557,6 +5966,345 @@ var horizonBaseUrl = runBaseUrl + "horizon/";
 
                 var currentStepQuickFilter = 'all';
 
+                var STEP_FOLD_STAGE_MIN_STEPS = 25;
+                var STEP_FOLD_MIN_RUN = 6;
+                var STEP_RENDER_CHUNK_SIZE = 150;
+                var expandedFoldedStepGroups = {};
+                var currentStepDisplayPlan = null;
+                var currentStepVisibleLimit = STEP_RENDER_CHUNK_SIZE;
+                var currentStepPlanStage = null;
+                var currentStepPlanRuntime = null;
+
+                function isFoldablePassingStep(step, rt, targetStepId) {
+                    if (!step) return false;
+                    var st = (step.status || 'SUCCESS').toUpperCase();
+                    if (st !== 'SUCCESS') return false;
+                    if (isStepGroup(step)) return false;
+                    if (step.parentStepId) return false;
+                    if (targetStepId && step.id === targetStepId) return false;
+                    if (rt && rt.slowestStepId && step.id === rt.slowestStepId) return false;
+                    if (rt && rt.leaf && rt.leaf[step.id]) return false;
+                    if (rt && rt.containerActive && rt.containerActive[step.id]) return false;
+                    return true;
+                }
+
+                function buildStepDisplayPlan(steps, stage, rt, opts) {
+                    var list = Array.isArray(steps) ? steps : [];
+                    var options = opts || {};
+                    var minStageSteps = (typeof options.minStageSteps === 'number') ? options.minStageSteps : STEP_FOLD_STAGE_MIN_STEPS;
+                    var minRun = (typeof options.minRun === 'number') ? options.minRun : STEP_FOLD_MIN_RUN;
+                    var targetStepId = options.targetStepId || null;
+                    var expandedGroups = options.expandedGroups || expandedFoldedStepGroups;
+                    var allowFolding = !options.disableFolding && list.length > minStageSteps;
+
+                    // Check if steps span 2+ distinct sub-stages
+                    var subStageById = {};
+                    if (stage && Array.isArray(stage.subStages)) {
+                        for (var sm = 0; sm < stage.subStages.length; sm++) {
+                            if (stage.subStages[sm] && stage.subStages[sm].id) {
+                                subStageById[stage.subStages[sm].id] = stage.subStages[sm];
+                            }
+                        }
+                    }
+                    var distinctSubIds = {};
+                    var distinctSubCount = 0;
+                    for (var ds = 0; ds < list.length; ds++) {
+                        var sid = list[ds] && list[ds].subStageId;
+                        if (sid && !distinctSubIds[sid]) {
+                            distinctSubIds[sid] = true;
+                            distinctSubCount++;
+                        }
+                    }
+                    var showSubStageHeaders = distinctSubCount >= 2 || (stage && Array.isArray(stage.subStages) && stage.subStages.length >= 2 && distinctSubCount >= 1);
+
+                    var entries = [];
+                    var foldableRun = [];
+                    var lastSubStageId = null;
+                    var foldedGroupsCount = 0;
+                    var foldedStepsTotal = 0;
+
+                    function flushFoldableRun() {
+                        if (foldableRun.length === 0) return;
+                        if (allowFolding && foldableRun.length >= minRun) {
+                            var gid = 'fold-' + foldableRun[0].id + '-' + foldableRun[foldableRun.length - 1].id;
+                            if (expandedGroups && expandedGroups[gid]) {
+                                for (var e = 0; e < foldableRun.length; e++) {
+                                    entries.push({ type: 'step', step: foldableRun[e] });
+                                }
+                            } else {
+                                var totalDur = 0;
+                                var commonFn = foldableRun[0].name || '';
+                                var allSameFn = !!commonFn;
+                                for (var r = 0; r < foldableRun.length; r++) {
+                                    totalDur += (foldableRun[r].durationMillis || 0);
+                                    if ((foldableRun[r].name || '') !== commonFn) {
+                                        allSameFn = false;
+                                    }
+                                }
+                                entries.push({
+                                    type: 'folded-group',
+                                    id: gid,
+                                    steps: foldableRun.slice(),
+                                    count: foldableRun.length,
+                                    totalDurationMillis: totalDur,
+                                    commonStepName: allSameFn ? commonFn : null
+                                });
+                                foldedGroupsCount++;
+                                foldedStepsTotal += foldableRun.length;
+                            }
+                        } else {
+                            for (var k = 0; k < foldableRun.length; k++) {
+                                entries.push({ type: 'step', step: foldableRun[k] });
+                            }
+                        }
+                        foldableRun = [];
+                    }
+
+                    for (var i = 0; i < list.length; i++) {
+                        var step = list[i];
+                        if (!step) continue;
+                        var curSubId = step.subStageId || null;
+                        if (showSubStageHeaders && curSubId && curSubId !== lastSubStageId) {
+                            flushFoldableRun();
+                            lastSubStageId = curSubId;
+                            var meta = subStageById[curSubId];
+                            entries.push({
+                                type: 'substage',
+                                id: curSubId,
+                                name: (meta && meta.name) ? meta.name : (step.subStageName || 'Sub-stage'),
+                                status: (meta && meta.status) ? meta.status : 'SUCCESS',
+                                durationMillis: (meta && meta.durationMillis) ? meta.durationMillis : 0,
+                                stepCount: (meta && meta.stepCount) ? meta.stepCount : 0
+                            });
+                        }
+
+                        if (allowFolding && isFoldablePassingStep(step, rt, targetStepId)) {
+                            foldableRun.push(step);
+                        } else {
+                            flushFoldableRun();
+                            entries.push({ type: 'step', step: step });
+                        }
+                    }
+                    flushFoldableRun();
+
+                    return {
+                        entries: entries,
+                        totalRawSteps: list.length,
+                        showSubStageHeaders: showSubStageHeaders,
+                        foldedGroupsCount: foldedGroupsCount,
+                        foldedStepsTotal: foldedStepsTotal
+                    };
+                }
+
+                function computeInitialChunkLimit(entries, opts) {
+                    var list = Array.isArray(entries) ? entries : [];
+                    var options = opts || {};
+                    var chunkSize = (typeof options.chunkSize === 'number') ? options.chunkSize : STEP_RENDER_CHUNK_SIZE;
+                    if (list.length <= chunkSize) return list.length;
+
+                    var priorityStepId = options.priorityStepId || null;
+                    var priorityIndex = -1;
+                    for (var i = 0; i < list.length; i++) {
+                        var ent = list[i];
+                        if (ent.type === 'step' && ent.step) {
+                            if (priorityStepId && ent.step.id === priorityStepId) {
+                                priorityIndex = i;
+                                break;
+                            }
+                            var st = (ent.step.status || '').toUpperCase();
+                            if (priorityIndex === -1 && (st === 'FAILED' || st === 'FAILURE' || st === 'UNSTABLE' || st === 'PAUSED_INPUT' || st === 'IN_PROGRESS')) {
+                                priorityIndex = i;
+                            }
+                        }
+                    }
+                    if (priorityIndex >= chunkSize) {
+                        return Math.min(list.length, priorityIndex + 30);
+                    }
+                    return chunkSize;
+                }
+
+                function buildSubStageHeaderHtml(entry) {
+                    var st = (entry.status || 'SUCCESS').toUpperCase();
+                    var icon = ICON_STEP_SUCCESS;
+                    if (st === 'FAILED' || st === 'FAILURE') icon = ICON_STEP_FAILED;
+                    else if (st === 'UNSTABLE') icon = ICON_STEP_UNSTABLE;
+                    else if (st === 'IN_PROGRESS') icon = ICON_STEP_IN_PROGRESS;
+                    else if (st === 'PAUSED_INPUT') icon = ICON_STEP_PAUSED_INPUT;
+                    else if (st === 'ABORTED') icon = ICON_STEP_ABORTED;
+                    else if (st.indexOf('SKIPPED') !== -1 || st === 'NOT_EXECUTED') icon = ICON_STEP_SKIPPED;
+
+                    var durHtml = entry.durationMillis > 0 ? ('<span class="step-substage-dur">' + formatStepDuration(entry.durationMillis) + '</span>') : '';
+                    var cntHtml = entry.stepCount > 0 ? ('<span class="step-substage-count">' + entry.stepCount + (entry.stepCount === 1 ? ' step' : ' steps') + '</span>') : '';
+                    return '<div class="step-substage-header status-' + st + '" data-substage-id="' + escapeHtml(entry.id) + '">' +
+                        '<div class="step-substage-left">' +
+                        '<span class="step-substage-icon" aria-hidden="true">' + icon + '</span>' +
+                        '<span class="step-substage-pill">SUB-STAGE</span>' +
+                        '<span class="step-substage-name" title="' + escapeHtml(entry.name) + '">' + escapeHtml(middleEllipsis(entry.name, 56)) + '</span>' +
+                        '</div>' +
+                        '<div class="step-substage-right">' + cntHtml + durHtml + '</div>' +
+                        '</div>';
+                }
+
+                function buildFoldedStepGroupHtml(entry) {
+                    var durStr = formatStepDuration(entry.totalDurationMillis || 0);
+                    var desc = entry.commonStepName
+                        ? ('Collapsed ' + entry.count + ' consecutive passing ' + entry.commonStepName + ' steps')
+                        : ('Collapsed ' + entry.count + ' consecutive passing steps');
+                    return '<button type="button" class="step-folded-group" id="step-folded-' + escapeHtml(entry.id) + '" data-phase1-action="expand-folded-steps" data-fold-id="' + escapeHtml(entry.id) + '" title="Click to expand these ' + entry.count + ' passing steps">' +
+                        '<span class="step-folded-left">' +
+                        '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="7 15 12 20 17 15"/><polyline points="7 9 12 4 17 9"/></svg>' +
+                        '<span class="step-folded-label">' + escapeHtml(desc) + '</span>' +
+                        '<span class="step-folded-dur">(' + durStr + ' total)</span>' +
+                        '</span>' +
+                        '<span class="step-folded-action">Expand ' + entry.count + ' steps</span>' +
+                        '</button>';
+                }
+
+                function buildStepChunkLoaderHtml(visibleCount, totalCount) {
+                    var remaining = totalCount - visibleCount;
+                    if (remaining <= 0) return '';
+                    var nextBatch = Math.min(STEP_RENDER_CHUNK_SIZE, remaining);
+                    return '<div class="step-chunk-loader" id="step-chunk-loader">' +
+                        '<span class="step-chunk-info">Showing <strong>' + visibleCount + '</strong> of <strong>' + totalCount + '</strong> step entries (' + remaining + ' remaining)</span>' +
+                        '<div class="step-chunk-actions">' +
+                        '<button type="button" class="step-tool-btn" data-phase1-action="load-more-steps" data-delta="' + nextBatch + '">Show next ' + nextBatch + '</button>' +
+                        '<button type="button" class="step-tool-btn" data-phase1-action="load-more-steps" data-delta="' + remaining + '">Show all (' + totalCount + ')</button>' +
+                        '</div>' +
+                        '</div>';
+                }
+
+                (function bindPhase1DelegatedEvents() {
+                    if (typeof document === 'undefined' || document.__horizonPhase1Bound) return;
+                    document.__horizonPhase1Bound = true;
+
+                    document.addEventListener('click', function(ev) {
+                        var target = ev.target;
+                        if (!target || !target.closest) return;
+
+                        var actionEl = target.closest('[data-phase1-action]');
+                        if (actionEl) {
+                            var action = actionEl.getAttribute('data-phase1-action');
+                            if (action === 'toggle-subgroup') {
+                                window.toggleParallelSubGroup(actionEl, ev);
+                                return;
+                            }
+                            if (action === 'select-stage') {
+                                ev.stopPropagation();
+                                var stId = actionEl.getAttribute('data-stage-id');
+                                if (stId) selectStage(stId);
+                                return;
+                            }
+                            if (action === 'fanout-filter') {
+                                ev.stopPropagation();
+                                window.setParallelFanoutStatusFilter(actionEl.getAttribute('data-stack-id'), actionEl.getAttribute('data-filter'), actionEl);
+                                return;
+                            }
+                            if (action === 'fanout-toggle-mode') {
+                                ev.stopPropagation();
+                                window.toggleParallelFanoutMode(actionEl.getAttribute('data-stack-id'), actionEl);
+                                return;
+                            }
+                            if (action === 'expand-folded-steps') {
+                                ev.stopPropagation();
+                                window.expandFoldedStepGroup(actionEl.getAttribute('data-fold-id'));
+                                return;
+                            }
+                            if (action === 'load-more-steps') {
+                                ev.stopPropagation();
+                                window.loadMoreRenderedSteps(parseInt(actionEl.getAttribute('data-delta') || '0', 10));
+                                return;
+                            }
+                        }
+
+                        if (target.closest('[data-phase1-stop]')) {
+                            ev.stopPropagation();
+                        }
+                    });
+
+                    document.addEventListener('input', function(ev) {
+                        var target = ev.target;
+                        if (!target || !target.getAttribute) return;
+                        if (target.getAttribute('data-phase1-input') === 'fanout-search') {
+                            window.onParallelFanoutSearch(target.getAttribute('data-stack-id'), target.value);
+                        }
+                    });
+                })();
+
+                function renderStepPlanSliceHtml(plan, startIdx, endIdx, stage, rt) {
+                    var html = '';
+                    var end = Math.min(endIdx, plan.entries.length);
+                    for (var i = startIdx; i < end; i++) {
+                        var ent = plan.entries[i];
+                        if (ent.type === 'substage') {
+                            html += buildSubStageHeaderHtml(ent);
+                        } else if (ent.type === 'folded-group') {
+                            html += buildFoldedStepGroupHtml(ent);
+                        } else if (ent.type === 'step') {
+                            html += buildStepItemHtml(ent.step, stage, rt);
+                        }
+                    }
+                    return html;
+                }
+
+                window.expandFoldedStepGroup = function(groupId) {
+                    if (!currentStepDisplayPlan || !currentStepPlanStage) return;
+                    expandedFoldedStepGroups[groupId] = true;
+                    var groupEl = document.getElementById('step-folded-' + groupId);
+                    var entry = null;
+                    for (var i = 0; i < currentStepDisplayPlan.entries.length; i++) {
+                        if (currentStepDisplayPlan.entries[i].type === 'folded-group' && currentStepDisplayPlan.entries[i].id === groupId) {
+                            entry = currentStepDisplayPlan.entries[i];
+                            break;
+                        }
+                    }
+                    if (!groupEl || !entry) return;
+                    var rt = currentStepPlanRuntime || computeStepRuntime(currentStepPlanStage);
+                    var html = '';
+                    for (var s = 0; s < entry.steps.length; s++) {
+                        html += buildStepItemHtml(entry.steps[s], currentStepPlanStage, rt);
+                    }
+                    var tmp = document.createElement('div');
+                    tmp.innerHTML = html;
+                    var frag = document.createDocumentFragment();
+                    while (tmp.firstChild) {
+                        frag.appendChild(tmp.firstChild);
+                    }
+                    groupEl.parentNode.replaceChild(frag, groupEl);
+                    applyClosureCollapse();
+                };
+
+                window.loadMoreRenderedSteps = function(delta) {
+                    var container = document.getElementById('step-accordion-container');
+                    if (!container || !currentStepDisplayPlan || !currentStepPlanStage) return;
+                    var oldLimit = currentStepVisibleLimit;
+                    var newLimit = Math.min(currentStepDisplayPlan.entries.length, oldLimit + (delta || STEP_RENDER_CHUNK_SIZE));
+                    if (newLimit <= oldLimit) return;
+                    currentStepVisibleLimit = newLimit;
+
+                    var loader = document.getElementById('step-chunk-loader');
+                    var rt = currentStepPlanRuntime || computeStepRuntime(currentStepPlanStage);
+                    var sliceHtml = renderStepPlanSliceHtml(currentStepDisplayPlan, oldLimit, newLimit, currentStepPlanStage, rt);
+                    var tmp = document.createElement('div');
+                    tmp.innerHTML = sliceHtml;
+                    var frag = document.createDocumentFragment();
+                    while (tmp.firstChild) {
+                        frag.appendChild(tmp.firstChild);
+                    }
+                    if (loader && loader.parentNode === container) {
+                        container.insertBefore(frag, loader);
+                        loader.parentNode.removeChild(loader);
+                    } else {
+                        container.appendChild(frag);
+                    }
+
+                    if (newLimit < currentStepDisplayPlan.entries.length) {
+                        container.insertAdjacentHTML('beforeend', buildStepChunkLoaderHtml(newLimit, currentStepDisplayPlan.entries.length));
+                    } else {
+                        container.setAttribute('data-step-chunked', 'false');
+                    }
+                    applyClosureCollapse();
+                };
+
                 function setStepQuickFilter(mode) {
                     currentStepQuickFilter = mode || 'all';
                     var allBtn = document.getElementById('step-qfilter-all');
@@ -5568,6 +6316,17 @@ var horizonBaseUrl = runBaseUrl + "horizon/";
 
                     var stage = (graphData && selectedStageId) ? findStage(graphData.stages, selectedStageId) : null;
                     var rt = stage ? computeStepRuntime(stage) : null;
+
+                    // When filtering to issues or slowest step on a chunked list, ensure all entries are mounted first
+                    if (currentStepQuickFilter !== 'all' && currentStepDisplayPlan && currentStepVisibleLimit < currentStepDisplayPlan.entries.length) {
+                        window.loadMoreRenderedSteps(currentStepDisplayPlan.entries.length - currentStepVisibleLimit);
+                    }
+
+                    var subHeaders = document.querySelectorAll('#step-accordion-container .step-substage-header, #step-accordion-container .step-folded-group');
+                    for (var sh = 0; sh < subHeaders.length; sh++) {
+                        subHeaders[sh].style.display = (currentStepQuickFilter === 'all') ? '' : 'none';
+                    }
+
                     var items = document.querySelectorAll('#step-accordion-container .step-accordion-item');
                     for (var i = 0; i < items.length; i++) {
                         var it = items[i];
@@ -5623,6 +6382,8 @@ var horizonBaseUrl = runBaseUrl + "horizon/";
                     var sameStage = container.getAttribute('data-stage-id') === String(stage.id) &&
                         container.querySelector('.step-accordion-item') && !targetStepId && !targetLineRange;
                     if (sameStage) {
+                        currentStepPlanStage = stage;
+                        currentStepPlanRuntime = rt;
                         syncStepList(container, stage, rt);
                         applyClosureCollapse();
                         updateStepToolbar(stage, rt);
@@ -5633,6 +6394,7 @@ var horizonBaseUrl = runBaseUrl + "horizon/";
                     stepUserToggled = {};
                     stepAutoExpanded = {};
                     collapsedClosures = {};
+                    expandedFoldedStepGroups = {};
                     lastFollowedStepId = null;
                     currentStepQuickFilter = 'all';
                     var qAllBtn = document.getElementById('step-qfilter-all');
@@ -5642,14 +6404,6 @@ var horizonBaseUrl = runBaseUrl + "horizon/";
                     if (qIssBtn) qIssBtn.classList.remove('active');
                     if (qSlwBtn) qSlwBtn.classList.remove('active');
                     container.setAttribute('data-stage-id', String(stage.id));
-
-                    var html = '';
-                    for (var i = 0; i < stage.steps.length; i++) {
-                        html += buildStepItemHtml(stage.steps[i], stage, rt);
-                    }
-                    container.innerHTML = html;
-                    applyClosureCollapse();
-                    updateStepToolbar(stage, rt);
 
                     var stepToExpand = null;
                     if (targetStepId) {
@@ -5690,6 +6444,28 @@ var horizonBaseUrl = runBaseUrl + "horizon/";
                             if (!stepToExpand) stepToExpand = stage.steps[0].id;
                         }
                     }
+
+                    var plan = buildStepDisplayPlan(stage.steps, stage, rt, {
+                        targetStepId: stepToExpand || targetStepId,
+                        expandedGroups: expandedFoldedStepGroups
+                    });
+                    currentStepDisplayPlan = plan;
+                    currentStepPlanStage = stage;
+                    currentStepPlanRuntime = rt;
+                    currentStepVisibleLimit = computeInitialChunkLimit(plan.entries, {
+                        priorityStepId: stepToExpand || targetStepId
+                    });
+
+                    var isChunked = currentStepVisibleLimit < plan.entries.length;
+                    container.setAttribute('data-step-chunked', isChunked ? 'true' : 'false');
+
+                    var html = renderStepPlanSliceHtml(plan, 0, currentStepVisibleLimit, stage, rt);
+                    if (isChunked) {
+                        html += buildStepChunkLoaderHtml(currentStepVisibleLimit, plan.entries.length);
+                    }
+                    container.innerHTML = html;
+                    applyClosureCollapse();
+                    updateStepToolbar(stage, rt);
 
                     if (stepToExpand) {
                         toggleStepAccordion(stepToExpand, targetLineRange, true, true);
@@ -7364,6 +8140,7 @@ var horizonBaseUrl = runBaseUrl + "horizon/";
                     for (var i = 0; i < allStages.length; i++) {
                         var st = allStages[i];
                         if (st.name === 'Declarative: Post Actions') continue;
+                        if (st.children && st.children.length > 0) continue;
                         if (q && st.name.toLowerCase().indexOf(q) === -1) continue;
 
                         var stat = (st.status || 'SUCCESS').toUpperCase();
@@ -7380,7 +8157,7 @@ var horizonBaseUrl = runBaseUrl + "horizon/";
                         html += '<div class="stage-picker-item' + (isAct ? ' active' : '') + '" role="option" aria-selected="' + (isAct ? 'true' : 'false') + '" tabindex="0" onclick="selectStageFromPicker(\'' + st.id + '\')" onkeydown="handleStagePickerItemKey(event, \'' + st.id + '\')">';
                         html += '<div class="stage-picker-item-left">';
                         html += '<span class="stage-picker-dot ' + dotCls + '" aria-hidden="true"></span>';
-                        html += '<span class="stage-picker-name" title="' + escapeHtml(st.name) + '">' + escapeHtml(st.name) + '</span>';
+                        html += '<span class="stage-picker-name" title="' + escapeHtml(st.name) + '">' + escapeHtml(middleEllipsis(st.name, 42)) + '</span>';
                         html += '</div>';
                         if (durStr) {
                             html += '<span class="stage-picker-dur">' + durStr + '</span>';
@@ -7743,15 +8520,18 @@ var horizonBaseUrl = runBaseUrl + "horizon/";
 
                 function findStageAndParent(stages, id) {
                     if (!stages || !id) return { stage: null, parent: null };
-                    for (var i = 0; i < stages.length; i++) {
-                        if (stages[i].id === id) return { stage: stages[i], parent: null };
-                        if (stages[i].children) {
-                            for (var c = 0; c < stages[i].children.length; c++) {
-                                if (stages[i].children[c].id === id) return { stage: stages[i].children[c], parent: stages[i] };
+                    function walk(list, parent) {
+                        for (var i = 0; i < list.length; i++) {
+                            var s = list[i];
+                            if (s.id === id) return { stage: s, parent: parent };
+                            if (s.children && s.children.length > 0) {
+                                var found = walk(s.children, s);
+                                if (found) return found;
                             }
                         }
+                        return null;
                     }
-                    return { stage: null, parent: null };
+                    return walk(stages, null) || { stage: null, parent: null };
                 }
 
                 function renderPipelineActionsRestartList() {

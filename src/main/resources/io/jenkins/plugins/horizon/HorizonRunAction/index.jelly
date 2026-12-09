@@ -58,6 +58,10 @@
             <j:set var="appRootUrl" value="${rootURL}/" />
             <div id="horizon-run-app"
                  class="horizon-container"
+                 data-run-base-url="${runBase}"
+                 data-job-base-url="${jobBase}"
+                 data-app-root-url="${appRootUrl}"
+                 data-run-number="${it.run.number}"
                  data-pref-theme="${it.userProperty != null ? it.userProperty.themeChoice : 'auto'}"
                  data-pref-layout="${it.userProperty != null ? it.userProperty.defaultLayout : 'scroll'}"
                  data-pref-density="${it.userProperty != null ? it.userProperty.defaultDensity : 'comfort'}"

@@ -29,6 +29,7 @@ public class FrontendLayoutRegressionTest {
     private final Path floatingBoxJellyPath = Path.of("src", "main", "resources", "io", "jenkins", "plugins", "horizon", "HorizonJobAction", "floatingBox.jelly");
     private final Path summaryJellyPath = Path.of("src", "main", "resources", "io", "jenkins", "plugins", "horizon", "HorizonRunAction", "summary.jelly");
     private final Path testScriptPath = Path.of("test", "layout-wrap.test.mjs");
+    private final Path phase1TestScriptPath = Path.of("test", "phase1-topologies-scale.test.mjs");
 
     @Test
     public void testJavaScriptLayoutRulesAndConstants() throws Exception {
@@ -167,8 +168,15 @@ public class FrontendLayoutRegressionTest {
             return;
         }
 
-        // Run node --test test/layout-wrap.test.mjs
-        ProcessBuilder pb = new ProcessBuilder("node", "--test", testScriptPath.toString());
+        // Run node --test test/layout-wrap.test.mjs and test/phase1-topologies-scale.test.mjs
+        java.util.List<String> cmd = new java.util.ArrayList<>();
+        cmd.add("node");
+        cmd.add("--test");
+        cmd.add(testScriptPath.toString());
+        if (Files.exists(phase1TestScriptPath)) {
+            cmd.add(phase1TestScriptPath.toString());
+        }
+        ProcessBuilder pb = new ProcessBuilder(cmd);
         pb.redirectErrorStream(true);
         Process p = pb.start();
 

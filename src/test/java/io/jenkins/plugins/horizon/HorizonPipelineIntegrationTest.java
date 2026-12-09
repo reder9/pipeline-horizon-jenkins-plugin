@@ -268,6 +268,7 @@ class HorizonPipelineIntegrationTest {
                     "Stage " + s.getName() + " should not have parallel children");
         }
 
+        assertEquals(2, stages.size(), "Outer wrapper should flatten cleanly to [Checkout, Add Git Tag] without leaking nested single child");
         assertTrue(stages.stream().anyMatch(s -> s.getName().contains("Checkout")));
         assertTrue(stages.stream().anyMatch(s -> s.getName().contains("Add Git Tag")));
     }
@@ -544,6 +545,73 @@ class HorizonPipelineIntegrationTest {
         assertEquals(null, HorizonRunAction.getCachedRunPreviewIfPresent(build),
                 "Deleted run preview cache entry must be invalidated");
         assertNotNull(extId);
+    }
+
+    @Test
+    void testDeepNestedSequentialAndNestedParallelInParallelPipeline(JenkinsRule jenkins) throws Exception {
+        WorkflowJob job = jenkins.createProject(WorkflowJob.class, "phase1-deep-topology-job");
+        job.setDefinition(new CpsFlowDefinition(
+                "node {\n" +
+                "    stage('Release') {\n" +
+                "        stage('Deploy K8s') {\n" +
+                "            stage('Canary') {\n" +
+                "                echo 'Deploying canary'\n" +
+                "            }\n" +
+                "            stage('Prod') {\n" +
+                "                echo 'Deploying prod'\n" +
+                "            }\n" +
+                "        }\n" +
+                "    }\n" +
+                "    stage('All Services') {\n" +
+                "        parallel(\n" +
+                "            'Service A': {\n" +
+                "                parallel(\n" +
+                "                    'Unit A': { stage('Unit A') { echo 'Running Unit A' } },\n" +
+                "                    'Lint A': { stage('Lint A') { echo 'Running Lint A' } }\n" +
+                "                )\n" +
+                "            },\n" +
+                "            'Service B': {\n" +
+                "                stage('Build B') { echo 'Building B' }\n" +
+                "                stage('Verify B') { echo 'Verifying B' }\n" +
+                "            }\n" +
+                "        )\n" +
+                "    }\n" +
+                "}", true));
+
+        WorkflowRun build = jenkins.buildAndAssertStatus(Result.SUCCESS, job);
+        assertNotNull(build);
+
+        RunDetailsModel details = PipelineGraphAnalyzer.buildRunDetails(build);
+        assertNotNull(details);
+        List<StageModel> stages = details.getStages();
+        assertNotNull(stages);
+        assertEquals(3, stages.size(), "3-level sequential wrappers should flatten cleanly to [Canary, Prod, All Services]");
+        assertEquals("Canary", stages.get(0).getName());
+        assertEquals("Prod", stages.get(1).getName());
+        assertEquals("All Services", stages.get(2).getName());
+
+        StageModel allServices = stages.get(2);
+        assertEquals(2, allServices.getChildren().size(), "All Services should have Service A and Service B branches");
+
+        StageModel serviceA = allServices.getChildren().stream()
+                .filter(c -> "Service A".equals(c.getName()))
+                .findFirst()
+                .orElseThrow();
+        assertEquals(2, serviceA.getChildren().size(), "Service A must preserve nested parallel children [Unit A, Lint A]");
+        assertTrue(serviceA.getChildren().stream().anyMatch(c -> "Unit A".equals(c.getName())));
+        assertTrue(serviceA.getChildren().stream().anyMatch(c -> "Lint A".equals(c.getName())));
+
+        StageModel serviceB = allServices.getChildren().stream()
+                .filter(c -> "Service B".equals(c.getName()))
+                .findFirst()
+                .orElseThrow();
+        assertEquals(2, serviceB.getSubStages().size(), "Service B must capture sequential subStages [Build B, Verify B]");
+        assertEquals("Build B", serviceB.getSubStages().get(0).getName());
+        assertEquals("Verify B", serviceB.getSubStages().get(1).getName());
+        assertTrue(serviceB.getSteps().stream().anyMatch(st -> "Build B".equals(st.getSubStageName())),
+                "Steps in Build B must carry subStageName metadata");
+        assertTrue(serviceB.getSteps().stream().anyMatch(st -> "Verify B".equals(st.getSubStageName())),
+                "Steps in Verify B must carry subStageName metadata");
     }
 }
 

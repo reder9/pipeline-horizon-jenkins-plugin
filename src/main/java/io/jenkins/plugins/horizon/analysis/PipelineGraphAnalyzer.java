@@ -15,6 +15,7 @@ import io.jenkins.plugins.horizon.model.RunSummaryModel;
 import io.jenkins.plugins.horizon.model.StageModel;
 import io.jenkins.plugins.horizon.model.StageTrendModel;
 import io.jenkins.plugins.horizon.model.StepModel;
+import io.jenkins.plugins.horizon.model.SubStageModel;
 import io.jenkins.plugins.horizon.model.TestCaseModel;
 import io.jenkins.plugins.horizon.util.EncodingUtils;
 import io.jenkins.plugins.horizon.util.ScmLinkResolver;
@@ -650,51 +651,8 @@ public class PipelineGraphAnalyzer {
         // Group parallel branches into their parent stage
         List<StageModel> consolidatedStages = consolidateStages(rawStages, nodeMap, startToEndMap);
 
-        // Propagate agent to stages and parallel children that didn't have explicit WorkspaceAction
-        for (StageModel s : consolidatedStages) {
-            if (s.getAgent() == null || s.getAgent().trim().isEmpty()) {
-                if (defaultAgent != null) {
-                    s.setAgent(defaultAgent);
-                    allAgentsUsed.add(defaultAgent);
-                } else if (!"SKIPPED".equalsIgnoreCase(s.getStatus()) && !"NOT_EXECUTED".equalsIgnoreCase(s.getStatus())) {
-                    s.setAgent("Built-In Node");
-                    allAgentsUsed.add("Built-In Node");
-                }
-            }
-            if (s.getChildren() != null) {
-                for (StageModel child : s.getChildren()) {
-                    if (child.getAgent() == null || child.getAgent().trim().isEmpty()) {
-                        if (s.getAgent() != null) {
-                            child.setAgent(s.getAgent());
-                        } else if (defaultAgent != null) {
-                            child.setAgent(defaultAgent);
-                            allAgentsUsed.add(defaultAgent);
-                        } else if (!"SKIPPED".equalsIgnoreCase(child.getStatus()) && !"NOT_EXECUTED".equalsIgnoreCase(child.getStatus())) {
-                            child.setAgent("Built-In Node");
-                            allAgentsUsed.add("Built-In Node");
-                        }
-                    }
-                }
-            }
-            if (s.getChildren() != null && !s.getChildren().isEmpty()) {
-                long maxChildAlloc = s.getAgentAllocationMillis();
-                for (StageModel child : s.getChildren()) {
-                    if (child.isWaitingForAgent()) {
-                        s.setWaitingForAgent(true);
-                        if (s.getAgentQueueReason() == null) {
-                            s.setAgentQueueReason(child.getAgentQueueReason());
-                        }
-                    }
-                    if (child.getAgentAllocationMillis() > maxChildAlloc) {
-                        maxChildAlloc = child.getAgentAllocationMillis();
-                    }
-                }
-                if (maxChildAlloc > s.getAgentAllocationMillis()) {
-                    s.setAgentAllocationMillis(maxChildAlloc);
-                    s.setFormattedAgentAllocation(formatDuration(maxChildAlloc));
-                }
-            }
-        }
+        // Propagate agent to stages and nested parallel children recursively
+        propagateAgentsRecursively(consolidatedStages, null, defaultAgent, allAgentsUsed);
         if (allAgentsUsed.isEmpty()) {
             allAgentsUsed.add("Built-In Node");
         }
@@ -725,14 +683,7 @@ public class PipelineGraphAnalyzer {
                 if (restartable != null) {
                     details.setRestartableStages(new ArrayList<>(restartable));
                     Set<String> restartSet = new HashSet<>(restartable);
-                    for (StageModel s : consolidatedStages) {
-                        if (restartSet.contains(s.getName())) {
-                            s.setRestartable(true);
-                            for (StageModel child : s.getChildren()) {
-                                child.setRestartable(true);
-                            }
-                        }
-                    }
+                    propagateRestartableRecursively(consolidatedStages, restartSet, false);
                 }
             }
         } catch (Throwable ignored) {
@@ -772,21 +723,98 @@ public class PipelineGraphAnalyzer {
         }
     }
 
+    private static void propagateAgentsRecursively(
+            List<StageModel> stages,
+            String inheritedAgent,
+            String defaultAgent,
+            Set<String> allAgentsUsed) {
+        if (stages == null || stages.isEmpty()) {
+            return;
+        }
+        for (StageModel s : stages) {
+            if (s == null) {
+                continue;
+            }
+            if (s.getAgent() == null || s.getAgent().trim().isEmpty()) {
+                if (inheritedAgent != null && !inheritedAgent.trim().isEmpty()) {
+                    s.setAgent(inheritedAgent);
+                } else if (defaultAgent != null && !defaultAgent.trim().isEmpty()) {
+                    s.setAgent(defaultAgent);
+                    allAgentsUsed.add(defaultAgent);
+                } else {
+                    String st = s.getStatus() != null ? s.getStatus().toUpperCase(java.util.Locale.ROOT) : "";
+                    if (!st.startsWith("SKIPPED") && !"NOT_EXECUTED".equals(st)) {
+                        s.setAgent("Built-In Node");
+                        allAgentsUsed.add("Built-In Node");
+                    }
+                }
+            } else {
+                allAgentsUsed.add(s.getAgent());
+            }
+            if (s.getChildren() != null && !s.getChildren().isEmpty()) {
+                propagateAgentsRecursively(s.getChildren(), s.getAgent(), defaultAgent, allAgentsUsed);
+                long maxChildAlloc = s.getAgentAllocationMillis();
+                for (StageModel child : s.getChildren()) {
+                    if (child.isWaitingForAgent()) {
+                        s.setWaitingForAgent(true);
+                        if (s.getAgentQueueReason() == null) {
+                            s.setAgentQueueReason(child.getAgentQueueReason());
+                        }
+                    }
+                    if (child.getAgentAllocationMillis() > maxChildAlloc) {
+                        maxChildAlloc = child.getAgentAllocationMillis();
+                    }
+                }
+                if (maxChildAlloc > s.getAgentAllocationMillis()) {
+                    s.setAgentAllocationMillis(maxChildAlloc);
+                    s.setFormattedAgentAllocation(formatDuration(maxChildAlloc));
+                }
+            }
+        }
+    }
+
+    private static void propagateRestartableRecursively(
+            List<StageModel> stages,
+            Set<String> restartSet,
+            boolean ancestorRestartable) {
+        if (stages == null || stages.isEmpty()) {
+            return;
+        }
+        for (StageModel s : stages) {
+            if (s == null) {
+                continue;
+            }
+            boolean isRestartable = ancestorRestartable || (s.getName() != null && restartSet.contains(s.getName()));
+            if (isRestartable) {
+                s.setRestartable(true);
+            }
+            if (s.getChildren() != null && !s.getChildren().isEmpty()) {
+                propagateRestartableRecursively(s.getChildren(), restartSet, isRestartable);
+            }
+        }
+    }
+
     /**
      * Pre-scans candidate stage nodes to count how many direct inner stages each branch node encloses.
-     * If a {@code Branch: ...} node wraps a single direct stage, we skip the wrapper and let that
-     * inner stage represent the branch; if it encloses multiple sequential stages, we preserve it.
+     * If a {@code Branch: ...} node wraps a single direct stage (and no nested parallel branches),
+     * we skip the wrapper and let that inner stage represent the branch; if it encloses multiple
+     * sequential stages or nested parallel branches, we preserve it.
      */
     private static Map<String, Integer> computeBranchDirectInnerStageCounts(List<? extends FlowNode> blockStartNodes) {
         Map<String, Integer> counts = new HashMap<>();
         for (FlowNode node : blockStartNodes) {
             LabelAction la = node.getAction(LabelAction.class);
             String laDisp = la != null ? la.getDisplayName() : null;
-            if (laDisp != null && !laDisp.trim().startsWith("Branch: ")) {
+            if (laDisp != null) {
+                boolean isNestedBranch = laDisp.trim().startsWith("Branch: ");
+                int weight = isNestedBranch ? 2 : 1;
                 try {
                     for (BlockStartNode bsn : node.iterateEnclosingBlocks()) {
+                        if (bsn.getId().equals(node.getId())) {
+                            continue;
+                        }
                         if (bsn.getAction(ThreadNameAction.class) != null) {
-                            counts.merge(bsn.getId(), 1, Integer::sum);
+                            counts.merge(bsn.getId(), weight, Integer::sum);
                             break;
                         }
                         LabelAction parentLa = bsn.getAction(LabelAction.class);
@@ -1097,71 +1125,192 @@ public class PipelineGraphAnalyzer {
         return historyMap;
     }
 
-    private static Map<String, List<Long>> extractStageDurationsForRun(WorkflowRun previousRun) {
+    static String buildStageTrendKey(String parentPath, String stageName, int occurrenceIndex) {
+        String prefix = (parentPath == null || parentPath.isEmpty())
+                ? stageName
+                : (parentPath + " / " + stageName);
+        return prefix + "##" + occurrenceIndex;
+    }
+
+    private static boolean isSkippedStageStatus(String status) {
+        if (status == null) {
+            return false;
+        }
+        String upper = status.toUpperCase(java.util.Locale.ROOT);
+        return upper.startsWith("SKIPPED") || "NOT_EXECUTED".equals(upper);
+    }
+
+    static Map<String, List<Long>> extractStageDurationsFromStages(List<StageModel> consolidatedStages) {
         Map<String, List<Long>> runDurations = new HashMap<>();
-        FlowExecution exec = previousRun.getExecution();
-        if (exec != null) {
-            try {
-                for (FlowNode node : new DepthFirstScanner().allNodes(exec)) {
-                    if (!(node instanceof BlockStartNode)) {
-                        continue;
-                    }
-                    LabelAction labelAction = node.getAction(LabelAction.class);
-                    if (labelAction == null) {
-                        continue;
-                    }
-                    String displayName = labelAction.getDisplayName();
-                    if (displayName == null) {
-                        continue;
-                    }
-                    String stageName = displayName.trim();
-                    if (stageName.startsWith("Branch: ")) {
-                        stageName = stageName.substring("Branch: ".length()).trim();
-                    }
-                    BlockEndNode end = ((BlockStartNode) node).getEndNode();
-                    long start = TimingAction.getStartTime(node);
-                    long duration = end != null
-                            ? Math.max(0L, TimingAction.getStartTime(end) - start) : 0L;
-                    if (duration > 0L) {
-                        runDurations.computeIfAbsent(stageName, key -> new ArrayList<>()).add(duration);
-                    }
-                }
-            } catch (Throwable ignored) {
-                // A corrupted or partially discarded historical FlowGraph is safely skipped.
+        if (consolidatedStages == null || consolidatedStages.isEmpty()) {
+            return runDurations;
+        }
+        Map<String, Integer> pathOccurrence = new HashMap<>();
+        Map<String, Integer> plainNameTotalCount = new HashMap<>();
+        Map<String, List<Long>> plainCandidates = new HashMap<>();
+
+        collectDurationsFromStageTree(
+                consolidatedStages, "", pathOccurrence, plainNameTotalCount, runDurations, plainCandidates);
+
+        for (Map.Entry<String, List<Long>> entry : plainCandidates.entrySet()) {
+            if (plainNameTotalCount.getOrDefault(entry.getKey(), 0) == 1) {
+                runDurations.put(entry.getKey(), entry.getValue());
             }
         }
         return runDurations;
     }
 
-    private static void collectStageTrends(List<StageModel> stages, Map<String, List<Long>> historyMap,
-                                           List<StageTrendModel> trends) {
+    private static void collectDurationsFromStageTree(
+            List<StageModel> stages,
+            String parentPath,
+            Map<String, Integer> pathOccurrence,
+            Map<String, Integer> plainNameTotalCount,
+            Map<String, List<Long>> runDurations,
+            Map<String, List<Long>> plainCandidates) {
+        if (stages == null) {
+            return;
+        }
+        for (StageModel st : stages) {
+            if (st == null || st.getName() == null || st.getName().trim().isEmpty()) {
+                continue;
+            }
+            String stageName = st.getName();
+            String pathKey = parentPath.isEmpty() ? stageName : (parentPath + " / " + stageName);
+            int occ = pathOccurrence.merge(pathKey, 1, Integer::sum);
+            plainNameTotalCount.merge(stageName, 1, Integer::sum);
+
+            if (!isSkippedStageStatus(st.getStatus()) && st.getDurationMillis() > 0L) {
+                String trendKey = buildStageTrendKey(parentPath, stageName, occ);
+                runDurations.computeIfAbsent(trendKey, k -> new ArrayList<>()).add(st.getDurationMillis());
+                plainCandidates.computeIfAbsent(stageName, k -> new ArrayList<>()).add(st.getDurationMillis());
+            }
+
+            if (st.getChildren() != null && !st.getChildren().isEmpty()) {
+                collectDurationsFromStageTree(
+                        st.getChildren(), pathKey, pathOccurrence, plainNameTotalCount, runDurations, plainCandidates);
+            }
+        }
+    }
+
+    private static Map<String, List<Long>> extractStageDurationsForRun(WorkflowRun previousRun) {
+        FlowExecution exec = previousRun.getExecution();
+        if (exec != null) {
+            try {
+                List<FlowNode> allNodes = new DepthFirstScanner().allNodes(exec);
+                if (allNodes.isEmpty()) {
+                    return Collections.emptyMap();
+                }
+                Collections.reverse(allNodes);
+                Map<String, FlowNode> blockNodeMap = new HashMap<>();
+                Map<String, BlockEndNode> startToEndMap = new HashMap<>();
+                List<BlockStartNode> blockStartNodes = new ArrayList<>();
+                for (FlowNode n : allNodes) {
+                    if (n instanceof BlockStartNode) {
+                        blockNodeMap.put(n.getId(), n);
+                        blockStartNodes.add((BlockStartNode) n);
+                    } else if (n instanceof BlockEndNode) {
+                        BlockEndNode end = (BlockEndNode) n;
+                        startToEndMap.put(end.getStartNode().getId(), end);
+                    }
+                }
+                Map<String, Integer> branchCounts = computeBranchDirectInnerStageCounts(blockStartNodes);
+                List<StageModel> rawStages = extractRawStages(
+                        blockStartNodes, startToEndMap, branchCounts, null, null);
+                sortStagesChronologically(rawStages);
+                List<StageModel> consolidated = consolidateStages(rawStages, blockNodeMap, startToEndMap);
+                return extractStageDurationsFromStages(consolidated);
+            } catch (Throwable ignored) {
+                // A corrupted or partially discarded historical FlowGraph is safely skipped.
+            }
+        }
+        return Collections.emptyMap();
+    }
+
+    static void collectStageTrends(List<StageModel> stages, Map<String, List<Long>> historyMap,
+                                   List<StageTrendModel> trends) {
+        if (stages == null || stages.isEmpty() || historyMap == null || historyMap.isEmpty()) {
+            return;
+        }
+        Map<String, Integer> plainNameTotalCount = new HashMap<>();
+        countPlainStageNames(stages, plainNameTotalCount);
+        Map<String, Integer> pathOccurrence = new HashMap<>();
+        collectStageTrendsRecursive(stages, "", pathOccurrence, plainNameTotalCount, historyMap, trends);
+    }
+
+    private static void countPlainStageNames(List<StageModel> stages, Map<String, Integer> plainNameTotalCount) {
         if (stages == null) {
             return;
         }
         for (StageModel stage : stages) {
-            StageTrendModel trend = calculateStageTrend(stage, historyMap);
-            if (trend != null) {
-                trends.add(trend);
+            if (stage == null) {
+                continue;
             }
-            collectStageTrends(stage.getChildren(), historyMap, trends);
+            if (stage.getName() != null && !stage.getName().trim().isEmpty()) {
+                plainNameTotalCount.merge(stage.getName(), 1, Integer::sum);
+            }
+            if (stage.getChildren() != null && !stage.getChildren().isEmpty()) {
+                countPlainStageNames(stage.getChildren(), plainNameTotalCount);
+            }
         }
     }
 
-    private static StageTrendModel calculateStageTrend(StageModel stage, Map<String, List<Long>> historyMap) {
+    private static void collectStageTrendsRecursive(
+            List<StageModel> stages,
+            String parentPath,
+            Map<String, Integer> pathOccurrence,
+            Map<String, Integer> plainNameTotalCount,
+            Map<String, List<Long>> historyMap,
+            List<StageTrendModel> trends) {
+        if (stages == null) {
+            return;
+        }
+        for (StageModel stage : stages) {
+            if (stage == null || stage.getName() == null || stage.getName().trim().isEmpty()) {
+                continue;
+            }
+            String stageName = stage.getName();
+            String pathKey = parentPath.isEmpty() ? stageName : (parentPath + " / " + stageName);
+            int occ = pathOccurrence.merge(pathKey, 1, Integer::sum);
+            boolean isUniquePlainName = plainNameTotalCount.getOrDefault(stageName, 0) <= 1;
+
+            if (!isSkippedStageStatus(stage.getStatus())) {
+                String trendKey = buildStageTrendKey(parentPath, stageName, occ);
+                List<Long> priorDurations = historyMap.get(trendKey);
+                if ((priorDurations == null || priorDurations.isEmpty()) && isUniquePlainName) {
+                    priorDurations = historyMap.get(stageName);
+                }
+                StageTrendModel trend = calculateStageTrendFromDurations(stage, priorDurations);
+                if (trend != null) {
+                    trends.add(trend);
+                }
+            }
+
+            if (stage.getChildren() != null && !stage.getChildren().isEmpty()) {
+                collectStageTrendsRecursive(
+                        stage.getChildren(), pathKey, pathOccurrence, plainNameTotalCount, historyMap, trends);
+            }
+        }
+    }
+
+    private static StageTrendModel calculateStageTrendFromDurations(StageModel stage, List<Long> priorDurations) {
         if (stage == null || stage.getName() == null || stage.getDurationMillis() <= 0L) {
             return null;
         }
-        List<Long> priorDurations = historyMap.get(stage.getName());
         if (priorDurations == null || priorDurations.isEmpty()) {
             return null;
         }
         long total = 0L;
+        int validCount = 0;
         for (Long duration : priorDurations) {
-            if (duration != null) {
+            if (duration != null && duration > 0L) {
                 total += duration;
+                validCount++;
             }
         }
-        long average = total / priorDurations.size();
+        if (validCount == 0) {
+            return null;
+        }
+        long average = total / validCount;
         if (average <= 0L) {
             return null;
         }
@@ -1907,21 +2056,28 @@ public class PipelineGraphAnalyzer {
         return false;
     }
 
-    static List<StageModel> consolidateStages(List<StageModel> stages, Map<String, FlowNode> nodeMap, Map<String, BlockEndNode> startToEndMap) {
+    static List<StageModel> consolidateStages(
+            List<StageModel> stages,
+            Map<String, FlowNode> nodeMap,
+            Map<String, BlockEndNode> startToEndMap) {
         if (stages == null || stages.isEmpty()) {
             return Collections.emptyList();
         }
 
         Map<String, StageModel> stageById = new HashMap<>();
         for (StageModel s : stages) {
-            stageById.put(s.getId(), s);
+            if (s != null && s.getId() != null) {
+                stageById.put(s.getId(), s);
+            }
         }
 
-        Map<String, List<StageModel>> parallelChildrenMap = new LinkedHashMap<>();
-        Map<String, List<StageModel>> sequentialChildrenMap = new LinkedHashMap<>();
-        Set<String> absorbedStages = new HashSet<>();
+        Map<String, String> parentIdByStageId = new HashMap<>();
+        Set<String> parallelChildIds = new HashSet<>();
 
         for (StageModel s : stages) {
+            if (s == null || s.getId() == null) {
+                continue;
+            }
             FlowNode sNode = nodeMap != null ? nodeMap.get(s.getId()) : null;
             StageModel parentStage = null;
             boolean isParallelChild = false;
@@ -1940,384 +2096,591 @@ public class PipelineGraphAnalyzer {
                     }
                 } catch (Throwable ignored) {
                 }
-            } else {
+            } else if (startToEndMap != null) {
                 // Secondary fallback ONLY for synthetic graphs or unit-test mocks where nodeMap is absent:
-                if (s.isParallelBranch() && startToEndMap != null) {
-                    long sId = 0L;
-                    try {
-                        sId = Long.parseLong(s.getId());
-                    } catch (NumberFormatException ignored) {}
-
-                    if (sId > 0) {
-                        for (StageModel candidateParent : stages) {
-                            if (candidateParent == s) continue;
-                            BlockEndNode parentEnd = startToEndMap.get(candidateParent.getId());
-                            if (parentEnd != null) {
-                                try {
-                                    long parentStartId = Long.parseLong(candidateParent.getId());
-                                    long parentEndId = Long.parseLong(parentEnd.getId());
-                                    if (sId > parentStartId && sId < parentEndId) {
-                                        parentStage = candidateParent;
-                                        isParallelChild = true;
-                                        break;
-                                    }
-                                } catch (NumberFormatException ignored) {}
+                // pick the innermost enclosing stage range (largest start ID < sId with end ID > sId).
+                long sId = parseStageIdNumeric(s.getId());
+                if (sId > 0L) {
+                    long bestParentStart = -1L;
+                    for (StageModel candidateParent : stages) {
+                        if (candidateParent == null || candidateParent == s) {
+                            continue;
+                        }
+                        BlockEndNode parentEnd = startToEndMap.get(candidateParent.getId());
+                        if (parentEnd != null) {
+                            long parentStartId = parseStageIdNumeric(candidateParent.getId());
+                            long parentEndId = parseStageIdNumeric(parentEnd.getId());
+                            if (parentStartId > 0L && sId > parentStartId && sId < parentEndId && parentStartId > bestParentStart) {
+                                bestParentStart = parentStartId;
+                                parentStage = candidateParent;
+                                isParallelChild = s.isParallelBranch();
                             }
                         }
                     }
                 }
             }
 
-            if (parentStage != null) {
+            if (parentStage != null && parentStage.getId() != null) {
+                parentIdByStageId.put(s.getId(), parentStage.getId());
                 if (isParallelChild) {
+                    parallelChildIds.add(s.getId());
+                }
+            }
+        }
+
+        return consolidateStageHierarchy(stages, parentIdByStageId, parallelChildIds);
+    }
+
+    static List<StageModel> consolidateStageHierarchy(
+            List<StageModel> stages,
+            Map<String, String> parentIdByStageId,
+            Set<String> parallelChildIds) {
+        if (stages == null || stages.isEmpty()) {
+            return Collections.emptyList();
+        }
+
+        Map<String, StageModel> stageById = new HashMap<>();
+        for (StageModel s : stages) {
+            if (s != null && s.getId() != null) {
+                stageById.put(s.getId(), s);
+            }
+        }
+
+        Map<String, List<StageModel>> parallelChildrenMap = new LinkedHashMap<>();
+        Map<String, List<StageModel>> sequentialChildrenMap = new LinkedHashMap<>();
+        List<StageModel> rootStages = new ArrayList<>();
+
+        for (StageModel s : stages) {
+            if (s == null || s.getId() == null) {
+                continue;
+            }
+            String parentId = parentIdByStageId != null ? parentIdByStageId.get(s.getId()) : null;
+            StageModel parentStage = (parentId != null && !parentId.equals(s.getId())) ? stageById.get(parentId) : null;
+            if (parentStage != null) {
+                boolean isPar = parallelChildIds != null && parallelChildIds.contains(s.getId());
+                if (isPar) {
                     s.setParallelBranch(true);
                     parallelChildrenMap.computeIfAbsent(parentStage.getId(), k -> new ArrayList<>()).add(s);
-                    absorbedStages.add(s.getId());
-                    if (s.isHasArtifacts()) {
-                        parentStage.setHasArtifacts(true);
-                        parentStage.setArtifactCount(parentStage.getArtifactCount() + s.getArtifactCount());
-                        if (parentStage.getArtifacts() == null) {
-                            parentStage.setArtifacts(new ArrayList<>());
-                        }
-                        for (ArtifactModel art : s.getArtifacts()) {
-                            if (!parentStage.getArtifacts().contains(art)) {
-                                parentStage.addArtifact(art);
-                            }
-                        }
-                    }
                 } else {
                     s.setParallelBranch(false);
                     sequentialChildrenMap.computeIfAbsent(parentStage.getId(), k -> new ArrayList<>()).add(s);
                 }
+            } else {
+                rootStages.add(s);
             }
         }
 
         List<StageModel> result = new ArrayList<>();
-        for (StageModel s : stages) {
-            if (absorbedStages.contains(s.getId())) {
+        Set<String> visited = new HashSet<>();
+        for (StageModel root : rootStages) {
+            result.addAll(consolidateSequentialSubtree(root, parallelChildrenMap, sequentialChildrenMap, visited));
+        }
+        return result;
+    }
+
+    private static List<StageModel> consolidateSequentialSubtree(
+            StageModel stage,
+            Map<String, List<StageModel>> parallelChildrenMap,
+            Map<String, List<StageModel>> sequentialChildrenMap,
+            Set<String> visited) {
+        if (stage == null || stage.getId() == null || !visited.add(stage.getId())) {
+            return Collections.emptyList();
+        }
+
+        List<StageModel> rawPar = parallelChildrenMap.get(stage.getId());
+        List<StageModel> resolvedPar = new ArrayList<>();
+        if (rawPar != null) {
+            for (StageModel pc : rawPar) {
+                StageModel resolvedBranch = consolidateBranchSubtree(pc, parallelChildrenMap, sequentialChildrenMap, visited);
+                if (resolvedBranch != null) {
+                    resolvedPar.add(resolvedBranch);
+                }
+            }
+        }
+
+        List<StageModel> rawSeq = sequentialChildrenMap.get(stage.getId());
+        List<StageModel> resolvedSeq = new ArrayList<>();
+        if (rawSeq != null) {
+            for (StageModel sc : rawSeq) {
+                resolvedSeq.addAll(consolidateSequentialSubtree(sc, parallelChildrenMap, sequentialChildrenMap, visited));
+            }
+        }
+
+        if (!resolvedPar.isEmpty()) {
+            applyMatrixMetadataToParent(stage, resolvedPar);
+            stage.setChildren(resolvedPar);
+            syncParallelParentFromChildren(stage);
+            if (resolvedSeq.isEmpty()) {
+                return Collections.singletonList(stage);
+            }
+            pruneStepsBelongingToStages(stage, resolvedSeq);
+            List<StageModel> combined = new ArrayList<>(resolvedSeq.size() + 1);
+            combined.addAll(resolvedSeq);
+            combined.add(stage);
+            sortStagesChronologically(combined);
+            return combined;
+        }
+
+        if (!resolvedSeq.isEmpty()) {
+            if (resolvedSeq.size() == 1) {
+                StageModel onlyChild = resolvedSeq.get(0);
+                mergeSingleSequentialChildIntoWrapper(stage, onlyChild);
+                return Collections.singletonList(stage);
+            }
+            // Arbitrary N-level outer/intermediate sequential wrapper enclosing 2+ sequential stages:
+            // flatten resolved children cleanly without emitting an empty outer wrapper card.
+            return resolvedSeq;
+        }
+
+        return Collections.singletonList(stage);
+    }
+
+    private static StageModel consolidateBranchSubtree(
+            StageModel branch,
+            Map<String, List<StageModel>> parallelChildrenMap,
+            Map<String, List<StageModel>> sequentialChildrenMap,
+            Set<String> visited) {
+        if (branch == null || branch.getId() == null || !visited.add(branch.getId())) {
+            return null;
+        }
+
+        applyMatrixMetadataToBranch(branch);
+
+        List<StageModel> rawPar = parallelChildrenMap.get(branch.getId());
+        List<StageModel> resolvedPar = new ArrayList<>();
+        if (rawPar != null) {
+            for (StageModel pc : rawPar) {
+                StageModel nestedBranch = consolidateBranchSubtree(pc, parallelChildrenMap, sequentialChildrenMap, visited);
+                if (nestedBranch != null) {
+                    resolvedPar.add(nestedBranch);
+                }
+            }
+        }
+
+        List<StageModel> rawSeq = sequentialChildrenMap.get(branch.getId());
+        List<StageModel> resolvedSeq = new ArrayList<>();
+        if (rawSeq != null) {
+            for (StageModel sc : rawSeq) {
+                resolvedSeq.addAll(consolidateSequentialSubtree(sc, parallelChildrenMap, sequentialChildrenMap, visited));
+            }
+        }
+
+        if (!resolvedPar.isEmpty()) {
+            // Nested parallel-inside-parallel branch
+            applyMatrixMetadataToParent(branch, resolvedPar);
+            if (!resolvedSeq.isEmpty()) {
+                mergeMultipleSubStagesIntoBranch(branch, resolvedSeq, false);
+            }
+            branch.setChildren(resolvedPar);
+            syncParallelParentFromChildren(branch);
+            branch.setParallelBranch(true);
+            return branch;
+        }
+
+        if (!resolvedSeq.isEmpty()) {
+            if (resolvedSeq.size() == 1) {
+                StageModel sub = resolvedSeq.get(0);
+                mergeSingleSubStageIntoBranch(branch, sub);
+            } else {
+                mergeMultipleSubStagesIntoBranch(branch, resolvedSeq, true);
+            }
+        }
+
+        branch.setParallelBranch(true);
+        return branch;
+    }
+
+    private static void applyMatrixMetadataToBranch(StageModel child) {
+        String rawMatrixStr = null;
+        if (child.getName() != null && (child.getName().startsWith("Matrix - ") || child.getName().startsWith("Matrix: "))) {
+            rawMatrixStr = child.getName().replaceFirst("^Matrix\\s*[-:]\\s*", "").trim();
+        } else if (child.getBranchName() != null && (child.getBranchName().startsWith("Matrix - ") || child.getBranchName().startsWith("Matrix: "))) {
+            rawMatrixStr = child.getBranchName().replaceFirst("^Matrix\\s*[-:]\\s*", "").trim();
+        }
+        if (rawMatrixStr != null) {
+            child.setMatrix(true);
+            String shortAxes = formatMatrixAxes(rawMatrixStr, true);
+            String fullAxes = formatMatrixAxes(rawMatrixStr, false);
+            child.setMatrixShortAxes(shortAxes);
+            child.setMatrixCell(fullAxes);
+            if (child.getName() != null && (child.getName().startsWith("Matrix - ") || child.getName().startsWith("Matrix: "))) {
+                child.setName(!shortAxes.isEmpty() ? shortAxes : fullAxes);
+            }
+        }
+    }
+
+    private static void applyMatrixMetadataToParent(StageModel parent, List<StageModel> parallelChildren) {
+        for (StageModel child : parallelChildren) {
+            applyMatrixMetadataToBranch(child);
+            if (child.isMatrix()) {
+                parent.setMatrix(true);
+            }
+        }
+    }
+
+    private static void mergeSingleSequentialChildIntoWrapper(StageModel wrapper, StageModel child) {
+        String childName = child.getName() != null ? child.getName().trim() : "";
+        String wrapperName = wrapper.getName() != null ? wrapper.getName().trim() : "";
+        if (!childName.isEmpty() && !childName.equalsIgnoreCase(wrapperName)) {
+            if (child.getBranchName() != null && !child.getBranchName().trim().isEmpty()
+                    && !child.getBranchName().trim().equalsIgnoreCase(childName)) {
+                wrapper.setBranchName(childName + " \u2192 " + child.getBranchName().trim());
+            } else {
+                wrapper.setBranchName(childName);
+            }
+        } else if (child.getBranchName() != null && !child.getBranchName().trim().isEmpty()) {
+            wrapper.setBranchName(child.getBranchName().trim());
+        }
+
+        mergeStepsPreservingSubStages(wrapper, child, null, null);
+        if (child.getSubStages() != null && !child.getSubStages().isEmpty()) {
+            wrapper.setSubStages(new ArrayList<>(child.getSubStages()));
+        }
+        if (wrapper.getDurationMillis() <= 0L && child.getDurationMillis() > 0L) {
+            wrapper.setDurationMillis(child.getDurationMillis());
+        }
+        if ((wrapper.getAgent() == null || wrapper.getAgent().isEmpty()) && child.getAgent() != null) {
+            wrapper.setAgent(child.getAgent());
+        }
+        if (child.isPausedForInput()) {
+            wrapper.setPausedForInput(true);
+        }
+        if (child.getStatus() != null && !"SUCCESS".equalsIgnoreCase(child.getStatus())) {
+            wrapper.setStatus(child.getStatus());
+        }
+        if (child.getSkipReason() != null && (wrapper.getSkipReason() == null || wrapper.getSkipReason().isEmpty())) {
+            wrapper.setSkipReason(child.getSkipReason());
+        }
+        if (child.getError() != null && wrapper.getError() == null) {
+            wrapper.setError(child.getError());
+        }
+        mergeStageArtifacts(wrapper, child);
+        if (child.isMatrix()) {
+            wrapper.setMatrix(true);
+        }
+        if (child.getChildren() != null && !child.getChildren().isEmpty()) {
+            wrapper.setChildren(new ArrayList<>(child.getChildren()));
+            syncParallelParentFromChildren(wrapper);
+        }
+    }
+
+    private static void mergeSingleSubStageIntoBranch(StageModel child, StageModel sub) {
+        if (child.isMatrix()) {
+            if (sub.getName() != null && !sub.getName().trim().isEmpty()) {
+                child.setName(sub.getName().trim());
+                String axes = child.getMatrixShortAxes();
+                child.setBranchName(axes != null && !axes.isEmpty() ? axes : sub.getName().trim());
+            }
+        } else {
+            String subName = sub.getName() != null ? sub.getName().trim() : "";
+            String childName = child.getName() != null ? child.getName().trim() : "";
+            if (!subName.isEmpty() && !subName.equalsIgnoreCase(childName)) {
+                if (sub.getBranchName() != null && !sub.getBranchName().trim().isEmpty()
+                        && !sub.getBranchName().trim().equalsIgnoreCase(subName)) {
+                    child.setBranchName(subName + " \u2192 " + sub.getBranchName().trim());
+                } else {
+                    child.setBranchName(subName);
+                }
+            } else if (sub.getBranchName() != null && !sub.getBranchName().trim().isEmpty()) {
+                child.setBranchName(sub.getBranchName().trim());
+            }
+        }
+
+        mergeStepsPreservingSubStages(child, sub, null, null);
+        if (sub.getSubStages() != null && !sub.getSubStages().isEmpty()) {
+            child.setSubStages(new ArrayList<>(sub.getSubStages()));
+        }
+        if (child.getDurationMillis() <= 0L && sub.getDurationMillis() > 0L) {
+            child.setDurationMillis(sub.getDurationMillis());
+        }
+        if ((child.getAgent() == null || child.getAgent().isEmpty()) && sub.getAgent() != null) {
+            child.setAgent(sub.getAgent());
+        }
+        if (sub.isPausedForInput()) {
+            child.setPausedForInput(true);
+        }
+        if (sub.getStatus() != null && !"SUCCESS".equalsIgnoreCase(sub.getStatus())) {
+            child.setStatus(sub.getStatus());
+        }
+        if (sub.getSkipReason() != null && (child.getSkipReason() == null || child.getSkipReason().isEmpty())) {
+            child.setSkipReason(sub.getSkipReason());
+        }
+        if (sub.getError() != null && child.getError() == null) {
+            child.setError(sub.getError());
+        }
+        mergeStageArtifacts(child, sub);
+        if (sub.getChildren() != null && !sub.getChildren().isEmpty()) {
+            if (sub.isMatrix()) {
+                child.setMatrix(true);
+            }
+            child.setChildren(new ArrayList<>(sub.getChildren()));
+            syncParallelParentFromChildren(child);
+        }
+    }
+
+    private static void mergeMultipleSubStagesIntoBranch(
+            StageModel child,
+            List<StageModel> subStagesList,
+            boolean updateBranchDisplaySummary) {
+        long totalSubDur = 0L;
+        List<String> subNames = new ArrayList<>();
+        List<SubStageModel> subModels = new ArrayList<>(subStagesList.size());
+        boolean subHasFailure = false;
+        boolean subHasAborted = false;
+        boolean subHasPaused = false;
+        boolean subHasInProgress = false;
+        boolean subHasUnstable = false;
+        boolean subAllSkipped = true;
+        String firstSkipStatus = null;
+        String firstSkipReason = null;
+
+        for (StageModel sub : subStagesList) {
+            if (sub == null) {
                 continue;
             }
+            String cleanSubName = sub.getName() != null ? sub.getName().trim() : "";
+            if (!cleanSubName.isEmpty()) {
+                subNames.add(cleanSubName);
+            }
+            if (sub.getDurationMillis() > 0L) {
+                totalSubDur += sub.getDurationMillis();
+            }
+            if ((child.getAgent() == null || child.getAgent().isEmpty()) && sub.getAgent() != null) {
+                child.setAgent(sub.getAgent());
+            }
 
-            List<StageModel> parChildren = parallelChildrenMap.get(s.getId());
-            List<StageModel> seqChildren = sequentialChildrenMap.get(s.getId());
+            if (sub.getSubStages() != null && !sub.getSubStages().isEmpty()) {
+                subModels.addAll(sub.getSubStages());
+            } else {
+                int stepCnt = sub.getSteps() != null ? sub.getSteps().size() : 0;
+                subModels.add(new SubStageModel(
+                        sub.getId(),
+                        cleanSubName.isEmpty() ? "Sub-stage" : cleanSubName,
+                        sub.getStatus() != null ? sub.getStatus() : "SUCCESS",
+                        sub.getDurationMillis(),
+                        stepCnt));
+            }
 
-            if (parChildren != null && !parChildren.isEmpty()) {
-                // Stage has true parallel branches
-                boolean anyMatrixChild = false;
-                for (StageModel child : parChildren) {
-                    // Check if child is a matrix combination
-                    String rawMatrixStr = null;
-                    if (child.getName() != null && (child.getName().startsWith("Matrix - ") || child.getName().startsWith("Matrix: "))) {
-                        rawMatrixStr = child.getName().replaceFirst("^Matrix\\s*[-:]\\s*", "").trim();
-                    } else if (child.getBranchName() != null && (child.getBranchName().startsWith("Matrix - ") || child.getBranchName().startsWith("Matrix: "))) {
-                        rawMatrixStr = child.getBranchName().replaceFirst("^Matrix\\s*[-:]\\s*", "").trim();
-                    }
-                    if (rawMatrixStr != null) {
-                        child.setMatrix(true);
-                        anyMatrixChild = true;
-                        String shortAxes = formatMatrixAxes(rawMatrixStr, true);
-                        String fullAxes = formatMatrixAxes(rawMatrixStr, false);
-                        child.setMatrixShortAxes(shortAxes);
-                        child.setMatrixCell(fullAxes);
-                        if (child.getName() != null && (child.getName().startsWith("Matrix - ") || child.getName().startsWith("Matrix: "))) {
-                            child.setName(!shortAxes.isEmpty() ? shortAxes : fullAxes);
-                        }
-                    }
+            mergeStepsPreservingSubStages(
+                    child,
+                    sub,
+                    sub.getId(),
+                    cleanSubName.isEmpty() ? "Sub-stage" : cleanSubName);
 
-                    // Absorb any sequential children belonging to this parallel child
-                    List<StageModel> childSeq = sequentialChildrenMap.get(child.getId());
-                    if (childSeq != null && !childSeq.isEmpty()) {
-                        if (childSeq.size() == 1) {
-                            StageModel sub = childSeq.get(0);
-                            absorbedStages.add(sub.getId());
-                            if (child.isMatrix()) {
-                                if (sub.getName() != null && !sub.getName().trim().isEmpty()) {
-                                    child.setName(sub.getName().trim());
-                                    String axes = child.getMatrixShortAxes();
-                                    child.setBranchName(axes != null && !axes.isEmpty() ? axes : sub.getName().trim());
-                                }
-                            } else {
-                                if (sub.getName() != null && !sub.getName().trim().isEmpty()
-                                        && !sub.getName().trim().equalsIgnoreCase(child.getName().trim())) {
-                                    child.setBranchName(sub.getName().trim());
-                                }
-                            }
-                            if (child.getSteps().isEmpty() && !sub.getSteps().isEmpty()) {
-                                child.setSteps(new ArrayList<>(sub.getSteps()));
-                            } else if (!sub.getSteps().isEmpty()) {
-                                for (StepModel cStep : sub.getSteps()) {
-                                    boolean exists = false;
-                                    for (StepModel exStep : child.getSteps()) {
-                                        if (exStep.getId().equals(cStep.getId())) {
-                                            exists = true;
-                                            break;
-                                        }
-                                    }
-                                    if (!exists) {
-                                        child.addStep(cStep);
-                                    }
-                                }
-                            }
-                            if (child.getDurationMillis() <= 0 && sub.getDurationMillis() > 0) {
-                                child.setDurationMillis(sub.getDurationMillis());
-                            }
-                            if ((child.getAgent() == null || child.getAgent().isEmpty()) && sub.getAgent() != null) {
-                                child.setAgent(sub.getAgent());
-                            }
-                            if (sub.getStatus() != null && !"SUCCESS".equalsIgnoreCase(sub.getStatus())) {
-                                child.setStatus(sub.getStatus());
-                            }
-                            if (sub.getSkipReason() != null && (child.getSkipReason() == null || child.getSkipReason().isEmpty())) {
-                                child.setSkipReason(sub.getSkipReason());
-                            }
-                            if (sub.getError() != null && child.getError() == null) {
-                                child.setError(sub.getError());
-                            }
-                            if (sub.isHasArtifacts()) {
-                                child.setHasArtifacts(true);
-                                child.setArtifactCount(child.getArtifactCount() + sub.getArtifactCount());
-                                if (child.getArtifacts() == null) {
-                                    child.setArtifacts(new ArrayList<>());
-                                }
-                                for (ArtifactModel art : sub.getArtifacts()) {
-                                    if (!child.getArtifacts().contains(art)) {
-                                        child.addArtifact(art);
-                                    }
-                                }
-                            }
-                        } else {
-                            long totalSubDur = 0L;
-                            List<String> subNames = new ArrayList<>();
-                            boolean subHasFailure = false;
-                            boolean subHasAborted = false;
-                            boolean subHasPaused = false;
-                            boolean subHasInProgress = false;
-                            boolean subHasUnstable = false;
-                            boolean subAllSkipped = true;
-                            String firstSkipStatus = null;
-                            String firstSkipReason = null;
+            String subSt = sub.getStatus() != null ? sub.getStatus().toUpperCase(java.util.Locale.ROOT) : "SUCCESS";
+            if (!subSt.startsWith("SKIPPED") && !"NOT_EXECUTED".equals(subSt)) {
+                subAllSkipped = false;
+            } else if (firstSkipStatus == null) {
+                firstSkipStatus = sub.getStatus();
+                firstSkipReason = sub.getSkipReason();
+            }
+            if ("FAILED".equals(subSt) || "FAILURE".equals(subSt)) {
+                subHasFailure = true;
+            } else if ("ABORTED".equals(subSt)) {
+                subHasAborted = true;
+            } else if ("PAUSED_INPUT".equals(subSt) || sub.isPausedForInput()) {
+                subHasPaused = true;
+                child.setPausedForInput(true);
+            } else if ("IN_PROGRESS".equals(subSt)) {
+                subHasInProgress = true;
+            } else if ("UNSTABLE".equals(subSt)) {
+                subHasUnstable = true;
+            }
+            if (sub.getError() != null && (child.getError() == null || child.getError().isEmpty())) {
+                child.setError(sub.getError());
+            }
+            mergeStageArtifacts(child, sub);
+        }
 
-                            for (StageModel sub : childSeq) {
-                                absorbedStages.add(sub.getId());
-                                if (sub.getName() != null && !sub.getName().trim().isEmpty()) {
-                                    subNames.add(sub.getName().trim());
-                                }
-                                if (sub.getDurationMillis() > 0) {
-                                    totalSubDur += sub.getDurationMillis();
-                                }
-                                if ((child.getAgent() == null || child.getAgent().isEmpty()) && sub.getAgent() != null) {
-                                    child.setAgent(sub.getAgent());
-                                }
-                                if (sub.getSteps() != null) {
-                                    for (StepModel cStep : sub.getSteps()) {
-                                        boolean exists = false;
-                                        for (StepModel exStep : child.getSteps()) {
-                                            if (exStep.getId().equals(cStep.getId())) {
-                                                exists = true;
-                                                break;
-                                            }
-                                        }
-                                        if (!exists) {
-                                            child.addStep(cStep);
-                                        }
-                                    }
-                                }
-                                String subSt = sub.getStatus() != null ? sub.getStatus().toUpperCase(java.util.Locale.ROOT) : "SUCCESS";
-                                if (!subSt.startsWith("SKIPPED") && !"NOT_EXECUTED".equals(subSt)) {
-                                    subAllSkipped = false;
-                                } else if (firstSkipStatus == null) {
-                                    firstSkipStatus = sub.getStatus();
-                                    firstSkipReason = sub.getSkipReason();
-                                }
-                                if ("FAILED".equals(subSt) || "FAILURE".equals(subSt)) {
-                                    subHasFailure = true;
-                                } else if ("ABORTED".equals(subSt)) {
-                                    subHasAborted = true;
-                                } else if ("PAUSED_INPUT".equals(subSt) || sub.isPausedForInput()) {
-                                    subHasPaused = true;
-                                    child.setPausedForInput(true);
-                                } else if ("IN_PROGRESS".equals(subSt)) {
-                                    subHasInProgress = true;
-                                } else if ("UNSTABLE".equals(subSt)) {
-                                    subHasUnstable = true;
-                                }
-                                if (sub.getError() != null && (child.getError() == null || child.getError().isEmpty())) {
-                                    child.setError(sub.getError());
-                                }
-                                if (sub.isHasArtifacts()) {
-                                    child.setHasArtifacts(true);
-                                    child.setArtifactCount(child.getArtifactCount() + sub.getArtifactCount());
-                                    if (child.getArtifacts() == null) {
-                                        child.setArtifacts(new ArrayList<>());
-                                    }
-                                    for (ArtifactModel art : sub.getArtifacts()) {
-                                        if (!child.getArtifacts().contains(art)) {
-                                            child.addArtifact(art);
-                                        }
-                                    }
-                                }
-                            }
-                            if (!subNames.isEmpty()) {
-                                String joinedSubNames = String.join(" \u2192 ", subNames);
-                                if (child.isMatrix()) {
-                                    child.setName(joinedSubNames);
-                                    String axes = child.getMatrixShortAxes();
-                                    child.setBranchName(axes != null && !axes.isEmpty() ? axes : joinedSubNames);
-                                } else {
-                                    child.setBranchName(joinedSubNames);
-                                }
-                            }
-                            if (subHasFailure) {
-                                child.setStatus("FAILED");
-                            } else if (subHasAborted) {
-                                child.setStatus("ABORTED");
-                            } else if (subHasPaused) {
-                                child.setStatus("PAUSED_INPUT");
-                            } else if (subHasInProgress) {
-                                child.setStatus("IN_PROGRESS");
-                            } else if (subHasUnstable) {
-                                child.setStatus("UNSTABLE");
-                            } else if (subAllSkipped && firstSkipStatus != null) {
-                                child.setStatus(firstSkipStatus);
-                                if (child.getSkipReason() == null || child.getSkipReason().isEmpty()) {
-                                    child.setSkipReason(firstSkipReason);
-                                }
-                            } else if (child.getStatus() == null || child.getStatus().startsWith("SKIPPED")) {
-                                child.setStatus("SUCCESS");
-                            }
-                            if (child.getDurationMillis() <= 0 && totalSubDur > 0) {
-                                child.setDurationMillis(totalSubDur);
-                            }
-                        }
-                    }
+        child.setSubStages(subModels);
+
+        if (updateBranchDisplaySummary && !subNames.isEmpty()) {
+            String compactSummary = subNames.size() <= 3
+                    ? String.join(" \u2192 ", subNames)
+                    : (subNames.get(0) + " \u2192 \u2026 \u2192 " + subNames.get(subNames.size() - 1) + " (" + subNames.size() + " stages)");
+            if (child.isMatrix()) {
+                child.setName(compactSummary);
+                String axes = child.getMatrixShortAxes();
+                child.setBranchName(axes != null && !axes.isEmpty() ? axes : compactSummary);
+            } else {
+                child.setBranchName(compactSummary);
+            }
+        }
+
+        if (subHasFailure) {
+            child.setStatus("FAILED");
+        } else if (subHasAborted) {
+            child.setStatus("ABORTED");
+        } else if (subHasPaused) {
+            child.setStatus("PAUSED_INPUT");
+        } else if (subHasInProgress) {
+            child.setStatus("IN_PROGRESS");
+        } else if (subHasUnstable) {
+            child.setStatus("UNSTABLE");
+        } else if (subAllSkipped && firstSkipStatus != null) {
+            child.setStatus(firstSkipStatus);
+            if (child.getSkipReason() == null || child.getSkipReason().isEmpty()) {
+                child.setSkipReason(firstSkipReason);
+            }
+        } else if (child.getStatus() == null || child.getStatus().startsWith("SKIPPED")) {
+            child.setStatus("SUCCESS");
+        }
+        if (child.getDurationMillis() <= 0L && totalSubDur > 0L) {
+            child.setDurationMillis(totalSubDur);
+        }
+    }
+
+    private static void mergeStepsPreservingSubStages(
+            StageModel target,
+            StageModel source,
+            String fallbackSubStageId,
+            String fallbackSubStageName) {
+        if (source.getSteps() == null || source.getSteps().isEmpty()) {
+            return;
+        }
+        if (target.getSteps() == null) {
+            target.setSteps(new ArrayList<>());
+        }
+        Map<String, StepModel> existingById = new HashMap<>();
+        for (StepModel exStep : target.getSteps()) {
+            if (exStep != null && exStep.getId() != null) {
+                existingById.put(exStep.getId(), exStep);
+            }
+        }
+        for (StepModel cStep : source.getSteps()) {
+            if (cStep == null || cStep.getId() == null) {
+                continue;
+            }
+            String subId = cStep.getSubStageId() != null ? cStep.getSubStageId() : fallbackSubStageId;
+            String subName = cStep.getSubStageName() != null ? cStep.getSubStageName() : fallbackSubStageName;
+            if (subId != null) {
+                cStep.setSubStageId(subId);
+            }
+            if (subName != null) {
+                cStep.setSubStageName(subName);
+            }
+            StepModel existing = existingById.get(cStep.getId());
+            if (existing != null) {
+                if (subId != null) {
+                    existing.setSubStageId(subId);
                 }
-                if (anyMatrixChild) {
-                    s.setMatrix(true);
-                }
-                s.setChildren(parChildren);
-                result.add(s);
-            } else if (seqChildren != null && !seqChildren.isEmpty()) {
-                if (seqChildren.size() == 1) {
-                    // Single sequential sub-stage (e.g. stage('Add Git Tag') { stages { stage('Test42 Common Git Tagging') } })
-                    StageModel child = seqChildren.get(0);
-                    absorbedStages.add(child.getId());
-                    if (child.getName() != null && !child.getName().trim().isEmpty()
-                            && !child.getName().trim().equalsIgnoreCase(s.getName().trim())) {
-                        s.setBranchName(child.getName().trim());
-                    }
-                    if (s.getSteps().isEmpty() && !child.getSteps().isEmpty()) {
-                        s.setSteps(new ArrayList<>(child.getSteps()));
-                    } else if (!child.getSteps().isEmpty()) {
-                        for (StepModel cStep : child.getSteps()) {
-                            boolean exists = false;
-                            for (StepModel exStep : s.getSteps()) {
-                                if (exStep.getId().equals(cStep.getId())) {
-                                    exists = true;
-                                    break;
-                                }
-                            }
-                            if (!exists) {
-                                s.addStep(cStep);
-                            }
-                        }
-                    }
-                    if (s.getDurationMillis() <= 0 && child.getDurationMillis() > 0) {
-                        s.setDurationMillis(child.getDurationMillis());
-                    }
-                    if ((s.getAgent() == null || s.getAgent().isEmpty()) && child.getAgent() != null) {
-                        s.setAgent(child.getAgent());
-                    }
-                    if (child.getStatus() != null && !"SUCCESS".equalsIgnoreCase(child.getStatus())) {
-                        s.setStatus(child.getStatus());
-                    }
-                    if (child.getError() != null && s.getError() == null) {
-                        s.setError(child.getError());
-                    }
-                    if (child.isHasArtifacts()) {
-                        s.setHasArtifacts(true);
-                        s.setArtifactCount(s.getArtifactCount() + child.getArtifactCount());
-                        if (s.getArtifacts() == null) {
-                            s.setArtifacts(new ArrayList<>());
-                        }
-                        for (ArtifactModel art : child.getArtifacts()) {
-                            if (!s.getArtifacts().contains(art)) {
-                                s.addArtifact(art);
-                            }
-                        }
-                    }
-                    List<StageModel> childPar = parallelChildrenMap.get(child.getId());
-                    if (childPar != null && !childPar.isEmpty()) {
-                        s.setChildren(childPar);
-                    }
-                    result.add(s);
-                } else {
-                    // Multiple sequential sub-stages (or outer pipeline wrapper)
-                    // Flatten sequential children into the result flow
-                    for (StageModel child : seqChildren) {
-                        List<StageModel> childPar = parallelChildrenMap.get(child.getId());
-                        if (childPar != null && !childPar.isEmpty()) {
-                            child.setChildren(childPar);
-                        }
-                        result.add(child);
-                        absorbedStages.add(child.getId());
-                    }
+                if (subName != null) {
+                    existing.setSubStageName(subName);
                 }
             } else {
-                result.add(s);
+                target.addStep(cStep);
+                existingById.put(cStep.getId(), cStep);
             }
         }
+    }
 
-        // Synchronize parent stage status and duration with children for parallel stages
-        for (StageModel s : result) {
-            if (s.getChildren() != null && !s.getChildren().isEmpty()) {
-                boolean hasFailure = false;
-                boolean hasUnstable = false;
-                boolean hasInProgress = false;
-                boolean hasPausedInput = false;
-                boolean allSkipped = true;
-                long maxChildDuration = 0L;
-
-                for (StageModel child : s.getChildren()) {
-                    String cStatus = child.getStatus();
-                    if ("FAILED".equals(cStatus) || "FAILURE".equals(cStatus)) {
-                        hasFailure = true;
-                    } else if ("UNSTABLE".equals(cStatus)) {
-                        hasUnstable = true;
-                    } else if ("PAUSED_INPUT".equals(cStatus) || child.isPausedForInput()) {
-                        hasPausedInput = true;
-                    } else if ("IN_PROGRESS".equals(cStatus)) {
-                        hasInProgress = true;
-                    }
-
-                    if (cStatus == null || !cStatus.contains("SKIPPED")) {
-                        allSkipped = false;
-                    }
-
-                    if (child.getDurationMillis() > maxChildDuration) {
-                        maxChildDuration = child.getDurationMillis();
-                    }
+    private static void mergeStageArtifacts(StageModel target, StageModel source) {
+        if (!source.isHasArtifacts()) {
+            return;
+        }
+        target.setHasArtifacts(true);
+        if (source.getArtifacts() != null && !source.getArtifacts().isEmpty()) {
+            if (target.getArtifacts() == null) {
+                target.setArtifacts(new ArrayList<>());
+            }
+            for (ArtifactModel art : source.getArtifacts()) {
+                if (!target.getArtifacts().contains(art)) {
+                    target.addArtifact(art);
                 }
+            }
+            target.setArtifactCount(Math.max(target.getArtifacts().size(), target.getArtifactCount()));
+        } else {
+            target.setArtifactCount(target.getArtifactCount() + source.getArtifactCount());
+        }
+    }
 
-                if (s.getDurationMillis() <= 0 && maxChildDuration > 0) {
-                    s.setDurationMillis(maxChildDuration);
-                }
-
-                if (hasPausedInput) {
-                    s.setPausedForInput(true);
-                    s.setStatus("PAUSED_INPUT");
-                } else if (hasInProgress) {
-                    s.setStatus("IN_PROGRESS");
-                } else if (hasFailure) {
-                    s.setStatus("FAILED");
-                } else if (hasUnstable) {
-                    s.setStatus("UNSTABLE");
-                } else if (allSkipped) {
-                    s.setStatus("SKIPPED_CONDITIONAL");
+    private static void pruneStepsBelongingToStages(StageModel target, List<StageModel> otherStages) {
+        if (target.getSteps() == null || target.getSteps().isEmpty() || otherStages == null || otherStages.isEmpty()) {
+            return;
+        }
+        Set<String> childStepIds = new HashSet<>();
+        for (StageModel other : otherStages) {
+            if (other != null && other.getSteps() != null) {
+                for (StepModel st : other.getSteps()) {
+                    if (st != null && st.getId() != null) {
+                        childStepIds.add(st.getId());
+                    }
                 }
             }
         }
+        if (!childStepIds.isEmpty()) {
+            target.getSteps().removeIf(st -> st != null && childStepIds.contains(st.getId()));
+        }
+    }
 
-        return result;
+    private static void syncParallelParentFromChildren(StageModel parent) {
+        if (parent == null || parent.getChildren() == null || parent.getChildren().isEmpty()) {
+            return;
+        }
+        boolean hasFailure = false;
+        boolean hasAborted = false;
+        boolean hasUnstable = false;
+        boolean hasInProgress = false;
+        boolean hasPausedInput = false;
+        boolean allSkipped = true;
+        long maxChildDuration = 0L;
+
+        for (StageModel child : parent.getChildren()) {
+            if (child == null) {
+                continue;
+            }
+            mergeStageArtifacts(parent, child);
+            String cStatus = child.getStatus();
+            if ("FAILED".equals(cStatus) || "FAILURE".equals(cStatus)) {
+                hasFailure = true;
+            } else if ("ABORTED".equals(cStatus)) {
+                hasAborted = true;
+            } else if ("UNSTABLE".equals(cStatus)) {
+                hasUnstable = true;
+            } else if ("PAUSED_INPUT".equals(cStatus) || child.isPausedForInput()) {
+                hasPausedInput = true;
+            } else if ("IN_PROGRESS".equals(cStatus)) {
+                hasInProgress = true;
+            }
+
+            if (cStatus == null || (!cStatus.contains("SKIPPED") && !"NOT_EXECUTED".equals(cStatus))) {
+                allSkipped = false;
+            }
+
+            if (child.getDurationMillis() > maxChildDuration) {
+                maxChildDuration = child.getDurationMillis();
+            }
+        }
+
+        if (parent.getDurationMillis() <= 0L && maxChildDuration > 0L) {
+            parent.setDurationMillis(maxChildDuration);
+        }
+
+        if (hasPausedInput) {
+            parent.setPausedForInput(true);
+            parent.setStatus("PAUSED_INPUT");
+        } else if (hasInProgress) {
+            parent.setStatus("IN_PROGRESS");
+        } else if (hasFailure) {
+            parent.setStatus("FAILED");
+        } else if (hasAborted) {
+            parent.setStatus("ABORTED");
+        } else if (hasUnstable) {
+            parent.setStatus("UNSTABLE");
+        } else if (allSkipped) {
+            parent.setStatus("SKIPPED_CONDITIONAL");
+        }
+    }
+
+    private static long parseStageIdNumeric(String id) {
+        if (id == null) {
+            return -1L;
+        }
+        try {
+            return Long.parseLong(id);
+        } catch (NumberFormatException ignored) {
+            return -1L;
+        }
     }
 
     static void postProcessAllStageSteps(List<StageModel> stages, Map<String, FlowNode> nodeMap) {
@@ -2696,19 +3059,23 @@ public class PipelineGraphAnalyzer {
             return;
         }
         for (StageModel stage : stages) {
-            List<String> patterns = new ArrayList<>();
-            if (stage.getSteps() != null) {
-                for (StepModel step : stage.getSteps()) {
-                    if (isArchiveArtifactsStep(step)) {
-                        patterns.add(extractArchivePattern(step.getArguments()));
+            boolean isContainer = stage.getChildren() != null && !stage.getChildren().isEmpty();
+            if (!isContainer) {
+                List<String> patterns = new ArrayList<>();
+                if (stage.getSteps() != null) {
+                    for (StepModel step : stage.getSteps()) {
+                        if (isArchiveArtifactsStep(step)) {
+                            patterns.add(extractArchivePattern(step.getArguments()));
+                        }
                     }
                 }
+                if (!patterns.isEmpty()) {
+                    archiverStages.put(stage.getId(), stage);
+                    stagePatterns.put(stage.getId(), patterns);
+                }
+            } else {
+                collectArtifactStages(stage.getChildren(), archiverStages, stagePatterns);
             }
-            if (!patterns.isEmpty()) {
-                archiverStages.put(stage.getId(), stage);
-                stagePatterns.put(stage.getId(), patterns);
-            }
-            collectArtifactStages(stage.getChildren(), archiverStages, stagePatterns);
         }
     }
 
