@@ -4,7 +4,6 @@ import hudson.scm.ChangeLogSet;
 import hudson.scm.RepositoryBrowser;
 import org.jenkinsci.plugins.workflow.job.WorkflowJob;
 import org.jenkinsci.plugins.workflow.job.WorkflowRun;
-import org.jenkinsci.plugins.workflow.multibranch.WorkflowMultiBranchProject;
 
 import java.io.UnsupportedEncodingException;
 import java.net.URL;
@@ -130,10 +129,9 @@ public final class ScmLinkResolver {
         } catch (Throwable ignored) {
         }
 
-        // 3. Check MultiBranch project SCMSources if remote not yet found
-        if (repoWebUrl == null && run.getParent().getParent() instanceof WorkflowMultiBranchProject) {
-            WorkflowMultiBranchProject mbp = (WorkflowMultiBranchProject) run.getParent().getParent();
-            repoWebUrl = extractRepoUrlFromMultiBranch(mbp);
+        // 3. Check MultiBranch / SCM source owner reflectively so workflow-multibranch remains truly optional
+        if (repoWebUrl == null) {
+            repoWebUrl = extractRepoUrlFromScmSourceOwner(run.getParent().getParent());
         }
 
         if (repoWebUrl == null && browserCommitUrl != null) {
@@ -156,9 +154,10 @@ public final class ScmLinkResolver {
     }
 
     /**
-     * Resolves SCM links for a branch within a MultiBranch project.
+     * Resolves SCM links for a branch within a MultiBranch project (accepts Object so
+     * {@code workflow-multibranch} remains safely optional at runtime).
      */
-    public static ScmLinks resolveForBranch(WorkflowMultiBranchProject project, WorkflowJob branchJob, WorkflowRun lastRun, String branchName) {
+    public static ScmLinks resolveForBranch(Object project, WorkflowJob branchJob, WorkflowRun lastRun, String branchName) {
         String commitSha = null;
         if (lastRun != null) {
             try {
@@ -221,7 +220,7 @@ public final class ScmLinkResolver {
         }
 
         // Fallback directly from MultiBranch project configuration
-        String repoWebUrl = (project != null) ? extractRepoUrlFromMultiBranch(project) : null;
+        String repoWebUrl = (project != null) ? extractRepoUrlFromScmSourceOwner(project) : null;
         if (repoWebUrl != null) {
             return resolveFromRemoteUrl(repoWebUrl, commitSha, branchName);
         }
@@ -392,9 +391,16 @@ public final class ScmLinkResolver {
         }
     }
 
-    private static String extractRepoUrlFromMultiBranch(WorkflowMultiBranchProject mbp) {
+    private static String extractRepoUrlFromScmSourceOwner(Object owner) {
+        if (owner == null) {
+            return null;
+        }
         try {
-            for (Object src : mbp.getSCMSources()) {
+            Object sourcesObj = owner.getClass().getMethod("getSCMSources").invoke(owner);
+            if (!(sourcesObj instanceof Iterable<?>)) {
+                return null;
+            }
+            for (Object src : (Iterable<?>) sourcesObj) {
                 if (src == null) {
                     continue;
                 }

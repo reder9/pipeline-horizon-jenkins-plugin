@@ -5,8 +5,10 @@ import hudson.model.User;
 import hudson.model.UserProperty;
 import hudson.model.UserPropertyDescriptor;
 import hudson.util.ListBoxModel;
+import jenkins.model.Jenkins;
 import org.kohsuke.stapler.DataBoundConstructor;
 import org.kohsuke.stapler.DataBoundSetter;
+import org.kohsuke.stapler.verb.POST;
 
 /**
  * User profile configuration for Pipeline Horizon preferences (theme, default graph layout, density, and filter settings).
@@ -91,7 +93,16 @@ public class HorizonUserProperty extends UserProperty {
             return hudson.model.userproperty.UserPropertyCategory.get(hudson.model.userproperty.UserPropertyCategory.Preferences.class);
         }
 
+        private static void checkReadPermissionIfRunning() {
+            Jenkins j = Jenkins.getInstanceOrNull();
+            if (j != null) {
+                j.checkPermission(Jenkins.READ);
+            }
+        }
+
+        @POST
         public ListBoxModel doFillThemeChoiceItems() {
+            checkReadPermissionIfRunning();
             ListBoxModel items = new ListBoxModel();
             items.add("Auto (Follow Jenkins Theme / System)", "auto");
             items.add("Dark Theme", "dark");
@@ -99,7 +110,9 @@ public class HorizonUserProperty extends UserProperty {
             return items;
         }
 
+        @POST
         public ListBoxModel doFillDefaultLayoutItems() {
+            checkReadPermissionIfRunning();
             ListBoxModel items = new ListBoxModel();
             items.add("Interactive Canvas Flow (Pan & Zoom)", "scroll");
             items.add("Wrap Flow (Multi-Row Layout)", "wrap");
@@ -107,7 +120,9 @@ public class HorizonUserProperty extends UserProperty {
             return items;
         }
 
+        @POST
         public ListBoxModel doFillDefaultDensityItems() {
+            checkReadPermissionIfRunning();
             ListBoxModel items = new ListBoxModel();
             items.add("Comfort (Expanded with Details)", "comfort");
             items.add("Compact (High-Density Overview)", "compact");

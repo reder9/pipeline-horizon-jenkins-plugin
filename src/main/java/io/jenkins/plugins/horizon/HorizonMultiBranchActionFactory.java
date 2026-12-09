@@ -7,7 +7,7 @@ import java.util.Collections;
 import jenkins.model.TransientActionFactory;
 import org.jenkinsci.plugins.workflow.multibranch.WorkflowMultiBranchProject;
 
-@Extension
+@Extension(optional = true)
 public class HorizonMultiBranchActionFactory extends TransientActionFactory<WorkflowMultiBranchProject> {
 
     @Override

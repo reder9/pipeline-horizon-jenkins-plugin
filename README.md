@@ -214,13 +214,13 @@ All endpoints enforce Jenkins RBAC (`Item.READ` for reads; `Item.BUILD` / `Item.
 | `.../{build}/horizon/apiRunPreview` | `GET` | Lightweight run preview payload for classic build summary hydration |
 | `.../{build}/horizon/apiGraph?view=canvas` | `GET` | Core DAG graph, stages, steps, badges, and timing model (defers heavy detail tabs) |
 | `.../{build}/horizon/apiDetails?section={artifacts\|tests\|replay\|changes}` | `GET` | On-demand deferred tab payload for artifacts, JUnit tests, replay script, or SCM changes |
-| `.../{build}/horizon/apiStepLog?nodeId={id}&start={offset}` | `GET` | Incremental tail-safe step log streaming |
+| `.../{build}/horizon/apiLog?nodeId={id}&start={offset}` | `GET` | Incremental tail-safe step log streaming |
 | `.../{build}/horizon/apiSearchLogs?q={query}&regex={bool}&caseSensitive={bool}&stageId={id}` | `GET` | `O(1)`-memory streaming full-run log search with byte and match caps |
 | `.../{build}/horizon/apiCompare?baseBuild={lastSuccessful\|previous\|number}` | `GET` | Lightweight `AnalysisScope.COMPARE` diff against a baseline build |
 | `.../{build}/horizon/apiInputSubmit` | `POST` | Approve or abort pending Jenkins `input` steps |
 | `.../{build}/horizon/apiRestartStage` | `POST` | Restart a Declarative Pipeline from a specific stage |
-| `.../{build}/horizon/apiReplay` | `POST` | Replay a build with edited Groovy script(s) |
-| `.../{build}/horizon/apiStopBuild` | `POST` | Cancel an in-progress run |
+| `.../{build}/horizon/apiReplayRun` | `POST` | Replay a build with edited Groovy script(s) |
+| `.../{build}/horizon/apiAbort` | `POST` | Cancel an in-progress run |
 
 ---
 

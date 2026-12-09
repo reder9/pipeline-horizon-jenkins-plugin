@@ -1,15 +1,14 @@
-name: Release Plugin
+name: Manual Release HPI
 
+# Automated releases under jenkinsci are handled by JEP-229 (.github/workflows/cd.yaml).
+# This workflow is restricted to manual workflow_dispatch to prevent duplicate release triggers.
 on:
-  push:
-    tags:
-      - 'v*'
   workflow_dispatch:
     inputs:
       tag_name:
-        description: 'Tag name for release (e.g., v1.0.0)'
+        description: 'Tag name for release (e.g., v1.7.0)'
         required: true
-        default: 'v1.0.0'
+        default: 'v1.7.0'
 
 permissions:
   contents: write

@@ -183,6 +183,7 @@ public final class HorizonGlobalConfiguration extends GlobalConfiguration {
         return Math.max(MIN_CACHE_ENTRIES, Math.min(MAX_CACHE_ENTRIES, value));
     }
 
+    @POST
     public ListBoxModel doFillDefaultThemeItems() {
         Jenkins.get().checkPermission(Jenkins.MANAGE);
         ListBoxModel items = new ListBoxModel();
@@ -192,6 +193,7 @@ public final class HorizonGlobalConfiguration extends GlobalConfiguration {
         return items;
     }
 
+    @POST
     public ListBoxModel doFillDefaultLayoutItems() {
         Jenkins.get().checkPermission(Jenkins.MANAGE);
         ListBoxModel items = new ListBoxModel();
@@ -201,6 +203,7 @@ public final class HorizonGlobalConfiguration extends GlobalConfiguration {
         return items;
     }
 
+    @POST
     public ListBoxModel doFillDefaultDensityItems() {
         Jenkins.get().checkPermission(Jenkins.MANAGE);
         ListBoxModel items = new ListBoxModel();

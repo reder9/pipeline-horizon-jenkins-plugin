@@ -1,0 +1,10 @@
+unclassified:
+  pipelineHorizon:
+    defaultTheme: "dark"
+    defaultLayout: "timeline"
+    defaultDensity: "compact"
+    defaultHideSkipped: true
+    defaultHideSynthetic: true
+    showJobFloatingBox: false
+    showRunSummaryCard: false
+    maxCacheEntries: 512
