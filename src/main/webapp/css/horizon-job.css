@@ -18,7 +18,7 @@
                     }
                     .horizon-container {
                         font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
-                        color: #1e293b;
+                        color: var(--horizon-slate-800, #1e293b);
                         margin-bottom: 2rem;
                         width: 100% !important;
                         max-width: 100% !important;
@@ -27,11 +27,11 @@
                         box-sizing: border-box !important;
                     }
                     .horizon-hero {
-                        background: linear-gradient(135deg, #0f172a 0%, #1e293b 100%);
-                        color: #f8fafc;
+                        background: linear-gradient(135deg, var(--horizon-slate-900, #0f172a) 0%, var(--horizon-slate-800, #1e293b) 100%);
+                        color: var(--horizon-slate-50, #f8fafc);
                         border-radius: 12px;
                         padding: 1.75rem 2rem;
-                        box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.2);
+                        box-shadow: 0 10px 25px -5px var(--horizon-rgba-0-0-0-0-2, rgba(0, 0, 0, 0.2));
                         margin-bottom: 1.5rem;
                         display: flex;
                         justify-content: space-between;
@@ -46,7 +46,7 @@
                         letter-spacing: -0.02em;
                     }
                     .hero-desc {
-                        color: #94a3b8;
+                        color: var(--horizon-slate-400, #94a3b8);
                         font-size: 0.875rem;
                         margin: 0;
                     }
@@ -56,8 +56,8 @@
                         align-items: center;
                     }
                     .btn-primary {
-                        background: #2563eb;
-                        color: #ffffff;
+                        background: var(--horizon-blue-600, #2563eb);
+                        color: var(--horizon-white, #ffffff);
                         border: none;
                         padding: 0.6rem 1.25rem;
                         border-radius: 8px;
@@ -67,18 +67,18 @@
                         display: inline-flex;
                         align-items: center;
                         gap: 0.5rem;
-                        box-shadow: 0 4px 12px rgba(37, 99, 235, 0.3);
+                        box-shadow: 0 4px 12px var(--horizon-rgba-37-99-235-0-3, rgba(37, 99, 235, 0.3));
                         transition: all 0.15s;
                         text-decoration: none;
                     }
                     .btn-primary:hover {
-                        background: #1d4ed8;
+                        background: var(--horizon-blue-700, #1d4ed8);
                         transform: translateY(-1px);
                     }
                     .btn-secondary {
-                        background: rgba(255, 255, 255, 0.1);
-                        color: #f8fafc;
-                        border: 1px solid rgba(255, 255, 255, 0.2);
+                        background: var(--horizon-rgba-255-255-255-0-1, rgba(255, 255, 255, 0.1));
+                        color: var(--horizon-slate-50, #f8fafc);
+                        border: 1px solid var(--horizon-rgba-255-255-255-0-2, rgba(255, 255, 255, 0.2));
                         padding: 0.6rem 1.1rem;
                         border-radius: 8px;
                         font-size: 0.9rem;
@@ -91,16 +91,16 @@
                         transition: all 0.15s;
                     }
                     .btn-secondary:hover {
-                        background: rgba(255, 255, 255, 0.2);
+                        background: var(--horizon-rgba-255-255-255-0-2, rgba(255, 255, 255, 0.2));
                     }
 
                     /* Filter and Controls Card */
                     .filter-bar {
-                        background: #ffffff;
-                        border: 1px solid #cbd5e1;
+                        background: var(--horizon-white, #ffffff);
+                        border: 1px solid var(--horizon-slate-300, #cbd5e1);
                         border-radius: 12px;
                         padding: 1rem 1.5rem;
-                        box-shadow: 0 4px 12px -2px rgba(15, 23, 42, 0.06), 0 1px 3px rgba(15, 23, 42, 0.04);
+                        box-shadow: 0 4px 12px -2px var(--horizon-rgba-15-23-42-0-06, rgba(15, 23, 42, 0.06)), 0 1px 3px var(--horizon-rgba-15-23-42-0-04, rgba(15, 23, 42, 0.04));
                         display: flex;
                         justify-content: space-between;
                         align-items: center;
@@ -117,26 +117,26 @@
                     }
                     .search-input {
                         width: 100%;
-                        border: 1px solid #cbd5e1;
+                        border: 1px solid var(--horizon-slate-300, #cbd5e1);
                         border-radius: 8px;
                         padding: 0.5rem 0.85rem;
                         font-size: 0.875rem;
-                        color: #0f172a;
-                        background: #f8fafc;
+                        color: var(--horizon-slate-900, #0f172a);
+                        background: var(--horizon-slate-50, #f8fafc);
                         outline: none;
                     }
                     .search-input:focus {
-                        background: #ffffff;
-                        border-color: #2563eb;
-                        box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.15);
+                        background: var(--horizon-white, #ffffff);
+                        border-color: var(--horizon-blue-600, #2563eb);
+                        box-shadow: 0 0 0 3px var(--horizon-rgba-37-99-235-0-15, rgba(37, 99, 235, 0.15));
                     }
                     /* Accessible Focus Rings */
                     *:focus-visible {
-                        outline: 2px solid #0284c7;
+                        outline: 2px solid var(--horizon-sky-600, #0284c7);
                         outline-offset: 2px;
                     }
                     .btn-primary:focus-visible, .btn-secondary:focus-visible, .action-link-btn:focus-visible {
-                        outline: 2px solid #0284c7;
+                        outline: 2px solid var(--horizon-sky-600, #0284c7);
                         outline-offset: 2px;
                     }
                     .status-filters {
@@ -153,34 +153,34 @@
                         font-size: 0.8rem;
                         font-weight: 700;
                         cursor: pointer;
-                        border: 1px solid #cbd5e1;
-                        background: #f8fafc;
-                        color: #334155;
-                        box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+                        border: 1px solid var(--horizon-slate-300, #cbd5e1);
+                        background: var(--horizon-slate-50, #f8fafc);
+                        color: var(--horizon-slate-700, #334155);
+                        box-shadow: 0 1px 2px var(--horizon-rgba-15-23-42-0-04, rgba(15, 23, 42, 0.04));
                         transition: all 0.15s;
                     }
                     .filter-pill:hover {
-                        background: #f1f5f9;
-                        border-color: #94a3b8;
-                        color: #0f172a;
+                        background: var(--horizon-slate-100, #f1f5f9);
+                        border-color: var(--horizon-slate-400, #94a3b8);
+                        color: var(--horizon-slate-900, #0f172a);
                     }
                     .filter-pill:focus-visible {
-                        outline: 2px solid #0284c7;
+                        outline: 2px solid var(--horizon-sky-600, #0284c7);
                         outline-offset: 2px;
                     }
                     .filter-pill.active {
-                        background: #0f172a;
-                        color: #ffffff;
-                        border-color: #0f172a;
-                        box-shadow: 0 2px 6px rgba(15, 23, 42, 0.25);
+                        background: var(--horizon-slate-900, #0f172a);
+                        color: var(--horizon-white, #ffffff);
+                        border-color: var(--horizon-slate-900, #0f172a);
+                        box-shadow: 0 2px 6px var(--horizon-rgba-15-23-42-0-25, rgba(15, 23, 42, 0.25));
                     }
 
                     /* Activity List Table */
                     .runs-card {
-                        background: #ffffff;
-                        border: 1px solid #cbd5e1;
+                        background: var(--horizon-white, #ffffff);
+                        border: 1px solid var(--horizon-slate-300, #cbd5e1);
                         border-radius: 12px;
-                        box-shadow: 0 4px 14px -2px rgba(15, 23, 42, 0.07), 0 2px 4px -1px rgba(15, 23, 42, 0.04);
+                        box-shadow: 0 4px 14px -2px var(--horizon-rgba-15-23-42-0-07, rgba(15, 23, 42, 0.07)), 0 2px 4px -1px var(--horizon-rgba-15-23-42-0-04, rgba(15, 23, 42, 0.04));
                         overflow: hidden;
                     }
                     .runs-table {
@@ -189,20 +189,20 @@
                         text-align: left;
                     }
                     .runs-table th {
-                        background: #f1f5f9;
-                        color: #334155;
+                        background: var(--horizon-slate-100, #f1f5f9);
+                        color: var(--horizon-slate-700, #334155);
                         font-size: 0.75rem;
                         font-weight: 800;
                         text-transform: uppercase;
                         letter-spacing: 0.05em;
                         padding: 0.85rem 1.25rem;
-                        border-bottom: 1px solid #cbd5e1;
+                        border-bottom: 1px solid var(--horizon-slate-300, #cbd5e1);
                     }
                     .runs-table td {
                         padding: 1rem 1.25rem;
-                        border-bottom: 1px solid #e2e8f0;
+                        border-bottom: 1px solid var(--horizon-slate-200, #e2e8f0);
                         font-size: 0.875rem;
-                        color: #0f172a;
+                        color: var(--horizon-slate-900, #0f172a);
                         vertical-align: middle;
                     }
                     .runs-table tbody tr {
@@ -210,14 +210,14 @@
                     }
                     .runs-table tbody tr:hover,
                     .runs-table tbody tr:hover td {
-                        background: #f8fafc;
+                        background: var(--horizon-slate-50, #f8fafc);
                     }
                     .runs-table tbody tr:hover td:first-child {
-                        box-shadow: inset 4px 0 0 0 #0284c7;
+                        box-shadow: inset 4px 0 0 0 var(--horizon-sky-600, #0284c7);
                     }
                     .run-number-link {
                         font-weight: 800;
-                        color: #1d4ed8;
+                        color: var(--horizon-blue-700, #1d4ed8);
                         text-decoration: none;
                         font-size: 0.95rem;
                     }
@@ -234,27 +234,27 @@
                         font-weight: 700;
                         text-transform: uppercase;
                     }
-                    .pill-success { background: #d1fae5; color: #065f46; font-weight: 700; border: 1px solid #6ee7b7; }
-                    .pill-failed, .pill-failure { background: #fee2e2; color: #991b1b; font-weight: 700; border: 1px solid #fca5a5; }
-                    .pill-unstable { background: #fef3c7; color: #92400e; font-weight: 700; border: 1px solid #fcd34d; }
-                    .pill-in_progress { background: #dbeafe; color: #1e40af; font-weight: 700; border: 1px solid #93c5fd; animation: pulse 2s infinite; }
-                    .pill-paused_input { background: #fef3c7; color: #b45309; font-weight: 700; border: 1px solid #fcd34d; animation: pulse 2s infinite; }
-                    .pill-queued { background: #fef3c7; color: #b45309; font-weight: 700; border: 1px solid #fcd34d; animation: pulse 2s infinite; }
-                    .pill-aborted { background: #f1f5f9; color: #334155; font-weight: 700; border: 1px solid #cbd5e1; }
-                    .run-row-queued { background: rgba(245, 158, 11, 0.05); }
-                    .run-row-queued:hover { background: rgba(245, 158, 11, 0.1) !important; }
-                    .queued-why-text { font-size: 0.76rem; color: #b45309; font-weight: 500; margin-top: 3px; display: flex; align-items: center; gap: 4px; }
-                    .queued-item-badge { display: inline-flex; align-items: center; gap: 5px; font-weight: 700; color: #b45309; font-family: monospace; font-size: 0.85rem; }
-                    .queued-pulse-dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: #f59e0b; animation: pulse 1.8s infinite; }
-                    .queue-param-chip { display: inline-block; font-size: 0.7rem; background: rgba(245, 158, 11, 0.12); color: #92400e; border: 1px solid rgba(245, 158, 11, 0.25); border-radius: 4px; padding: 1px 5px; font-family: monospace; }
-                    .job-queued-banner { display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; padding: 0.65rem 1rem; margin-bottom: 1rem; border-radius: 8px; background: #fffbeb; border: 1px solid #fde68a; color: #92400e; font-size: 0.85rem; }
+                    .pill-success { background: var(--horizon-c-d1fae5, #d1fae5); color: var(--horizon-c-065f46, #065f46); font-weight: 700; border: 1px solid var(--horizon-c-6ee7b7, #6ee7b7); }
+                    .pill-failed, .pill-failure { background: var(--horizon-c-fee2e2, #fee2e2); color: var(--horizon-c-991b1b, #991b1b); font-weight: 700; border: 1px solid var(--horizon-c-fca5a5, #fca5a5); }
+                    .pill-unstable { background: var(--horizon-c-fef3c7, #fef3c7); color: var(--horizon-c-92400e, #92400e); font-weight: 700; border: 1px solid var(--horizon-c-fcd34d, #fcd34d); }
+                    .pill-in_progress { background: var(--horizon-c-dbeafe, #dbeafe); color: var(--horizon-c-1e40af, #1e40af); font-weight: 700; border: 1px solid var(--horizon-c-93c5fd, #93c5fd); animation: pulse 2s infinite; }
+                    .pill-paused_input { background: var(--horizon-c-fef3c7, #fef3c7); color: var(--horizon-c-b45309, #b45309); font-weight: 700; border: 1px solid var(--horizon-c-fcd34d, #fcd34d); animation: pulse 2s infinite; }
+                    .pill-queued { background: var(--horizon-c-fef3c7, #fef3c7); color: var(--horizon-c-b45309, #b45309); font-weight: 700; border: 1px solid var(--horizon-c-fcd34d, #fcd34d); animation: pulse 2s infinite; }
+                    .pill-aborted { background: var(--horizon-slate-100, #f1f5f9); color: var(--horizon-slate-700, #334155); font-weight: 700; border: 1px solid var(--horizon-slate-300, #cbd5e1); }
+                    .run-row-queued { background: var(--horizon-rgba-245-158-11-0-05, rgba(245, 158, 11, 0.05)); }
+                    .run-row-queued:hover { background: var(--horizon-rgba-245-158-11-0-1, rgba(245, 158, 11, 0.1)) !important; }
+                    .queued-why-text { font-size: 0.76rem; color: var(--horizon-c-b45309, #b45309); font-weight: 500; margin-top: 3px; display: flex; align-items: center; gap: 4px; }
+                    .queued-item-badge { display: inline-flex; align-items: center; gap: 5px; font-weight: 700; color: var(--horizon-c-b45309, #b45309); font-family: monospace; font-size: 0.85rem; }
+                    .queued-pulse-dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--horizon-amber-500, #f59e0b); animation: pulse 1.8s infinite; }
+                    .queue-param-chip { display: inline-block; font-size: 0.7rem; background: var(--horizon-rgba-245-158-11-0-12, rgba(245, 158, 11, 0.12)); color: var(--horizon-c-92400e, #92400e); border: 1px solid var(--horizon-rgba-245-158-11-0-25, rgba(245, 158, 11, 0.25)); border-radius: 4px; padding: 1px 5px; font-family: monospace; }
+                    .job-queued-banner { display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; padding: 0.65rem 1rem; margin-bottom: 1rem; border-radius: 8px; background: var(--horizon-c-fffbeb, #fffbeb); border: 1px solid var(--horizon-c-fde68a, #fde68a); color: var(--horizon-c-92400e, #92400e); font-size: 0.85rem; }
                     .queued-banner-content { display: flex; align-items: center; gap: 0.5rem; font-weight: 600; min-width: 0; }
-                    .queued-banner-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: #f59e0b; flex-shrink: 0; animation: pulse 1.8s infinite; }
+                    .queued-banner-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--horizon-amber-500, #f59e0b); flex-shrink: 0; animation: pulse 1.8s infinite; }
 
                     .action-link-btn {
-                        background: #f8fafc;
-                        border: 1px solid #cbd5e1;
-                        color: #1e293b;
+                        background: var(--horizon-slate-50, #f8fafc);
+                        border: 1px solid var(--horizon-slate-300, #cbd5e1);
+                        color: var(--horizon-slate-800, #1e293b);
                         padding: 0.35rem 0.75rem;
                         border-radius: 6px;
                         text-decoration: none;
@@ -264,23 +264,23 @@
                         align-items: center;
                         gap: 0.3rem;
                         cursor: pointer;
-                        box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+                        box-shadow: 0 1px 2px var(--horizon-rgba-15-23-42-0-04, rgba(15, 23, 42, 0.04));
                         transition: all 0.15s;
                     }
                     .action-link-btn:hover {
-                        background: #2563eb;
-                        color: #ffffff;
-                        border-color: #2563eb;
+                        background: var(--horizon-blue-600, #2563eb);
+                        color: var(--horizon-white, #ffffff);
+                        border-color: var(--horizon-blue-600, #2563eb);
                     }
                     .action-stop-btn {
-                        background: #fef2f2;
-                        border: 1px solid #fca5a5;
-                        color: #dc2626;
+                        background: var(--horizon-c-fef2f2, #fef2f2);
+                        border: 1px solid var(--horizon-c-fca5a5, #fca5a5);
+                        color: var(--horizon-red-600, #dc2626);
                     }
                     .action-stop-btn:hover {
-                        background: #dc2626 !important;
-                        color: #ffffff !important;
-                        border-color: #dc2626 !important;
+                        background: var(--horizon-red-600, #dc2626) !important;
+                        color: var(--horizon-white, #ffffff) !important;
+                        border-color: var(--horizon-red-600, #dc2626) !important;
                     }
 
                     /* Toast Notification */
@@ -305,10 +305,10 @@
                         font-size: 0.85rem;
                         font-weight: 500;
                         line-height: 1.35;
-                        color: #f8fafc;
-                        box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.3), 0 4px 6px -2px rgba(0, 0, 0, 0.1);
+                        color: var(--horizon-slate-50, #f8fafc);
+                        box-shadow: 0 10px 25px -5px var(--horizon-rgba-0-0-0-0-3, rgba(0, 0, 0, 0.3)), 0 4px 6px -2px var(--horizon-rgba-0-0-0-0-1, rgba(0, 0, 0, 0.1));
                         backdrop-filter: blur(8px);
-                        border: 1px solid rgba(255, 255, 255, 0.1);
+                        border: 1px solid var(--horizon-rgba-255-255-255-0-1, rgba(255, 255, 255, 0.1));
                         transform: translateY(-8px);
                         opacity: 0;
                         transition: all 0.25s cubic-bezier(0.16, 1, 0.3, 1);
@@ -327,19 +327,19 @@
                         opacity: 1;
                     }
                     .horizon-toast.toast-success {
-                        background: linear-gradient(135deg, #064e3b 0%, #0f172a 100%);
-                        border-color: rgba(16, 185, 129, 0.3);
-                        color: #34d399;
+                        background: linear-gradient(135deg, var(--horizon-c-064e3b, #064e3b) 0%, var(--horizon-slate-900, #0f172a) 100%);
+                        border-color: var(--horizon-rgba-16-185-129-0-3, rgba(16, 185, 129, 0.3));
+                        color: var(--horizon-emerald-400, #34d399);
                     }
                     .horizon-toast.toast-error {
-                        background: linear-gradient(135deg, #7f1d1d 0%, #0f172a 100%);
-                        border-color: rgba(239, 68, 68, 0.3);
-                        color: #f87171;
+                        background: linear-gradient(135deg, var(--horizon-c-7f1d1d, #7f1d1d) 0%, var(--horizon-slate-900, #0f172a) 100%);
+                        border-color: var(--horizon-rgba-239-68-68-0-3, rgba(239, 68, 68, 0.3));
+                        color: var(--horizon-red-400, #f87171);
                     }
                     .horizon-toast.toast-info {
-                        background: linear-gradient(135deg, #0c4a6e 0%, #0f172a 100%);
-                        border-color: rgba(14, 165, 233, 0.3);
-                        color: #38bdf8;
+                        background: linear-gradient(135deg, var(--horizon-c-0c4a6e, #0c4a6e) 0%, var(--horizon-slate-900, #0f172a) 100%);
+                        border-color: var(--horizon-rgba-14-165-233-0-3, rgba(14, 165, 233, 0.3));
+                        color: var(--horizon-sky-400, #38bdf8);
                     }
 
                     /* Build Parameters Modal */
@@ -349,7 +349,7 @@
                         left: 0;
                         right: 0;
                         bottom: 0;
-                        background: rgba(15, 23, 42, 0.7);
+                        background: var(--horizon-rgba-15-23-42-0-7, rgba(15, 23, 42, 0.7));
                         backdrop-filter: blur(4px);
                         display: none;
                         align-items: center;
@@ -362,16 +362,16 @@
                         display: flex;
                     }
                     .horizon-modal-dialog {
-                        background: #0f172a;
-                        color: #f8fafc;
-                        border: 1px solid #334155;
+                        background: var(--horizon-slate-900, #0f172a);
+                        color: var(--horizon-slate-50, #f8fafc);
+                        border: 1px solid var(--horizon-slate-700, #334155);
                         border-radius: 14px;
                         width: 100%;
                         max-width: 580px;
                         max-height: 85vh;
                         display: flex;
                         flex-direction: column;
-                        box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.5);
+                        box-shadow: 0 25px 50px -12px var(--horizon-rgba-0-0-0-0-5, rgba(0, 0, 0, 0.5));
                         overflow: hidden;
                         animation: modal-enter 0.2s cubic-bezier(0.16, 1, 0.3, 1);
                     }
@@ -381,8 +381,8 @@
                     }
                     .horizon-modal-header {
                         padding: 1.25rem 1.5rem;
-                        background: #1e293b;
-                        border-bottom: 1px solid #334155;
+                        background: var(--horizon-slate-800, #1e293b);
+                        border-bottom: 1px solid var(--horizon-slate-700, #334155);
                         display: flex;
                         justify-content: space-between;
                         align-items: center;
@@ -391,7 +391,7 @@
                         margin: 0;
                         font-size: 1.15rem;
                         font-weight: 700;
-                        color: #f8fafc;
+                        color: var(--horizon-slate-50, #f8fafc);
                         display: flex;
                         align-items: center;
                         gap: 0.5rem;
@@ -399,7 +399,7 @@
                     .horizon-modal-close {
                         background: transparent;
                         border: none;
-                        color: #94a3b8;
+                        color: var(--horizon-slate-400, #94a3b8);
                         cursor: pointer;
                         padding: 0.25rem;
                         border-radius: 6px;
@@ -409,8 +409,8 @@
                         transition: color 0.15s, background 0.15s;
                     }
                     .horizon-modal-close:hover {
-                        color: #f8fafc;
-                        background: rgba(255, 255, 255, 0.1);
+                        color: var(--horizon-slate-50, #f8fafc);
+                        background: var(--horizon-rgba-255-255-255-0-1, rgba(255, 255, 255, 0.1));
                     }
                     .horizon-modal-body {
                         padding: 1.5rem;
@@ -427,20 +427,20 @@
                     .param-label {
                         font-size: 0.825rem;
                         font-weight: 600;
-                        color: #e2e8f0;
+                        color: var(--horizon-slate-200, #e2e8f0);
                         display: flex;
                         align-items: center;
                         gap: 0.4rem;
                     }
                     .param-desc {
                         font-size: 0.75rem;
-                        color: #94a3b8;
+                        color: var(--horizon-slate-400, #94a3b8);
                         margin-top: 0.1rem;
                     }
                     .param-input-text, .param-select {
-                        background: #1e293b;
-                        border: 1px solid #334155;
-                        color: #f8fafc;
+                        background: var(--horizon-slate-800, #1e293b);
+                        border: 1px solid var(--horizon-slate-700, #334155);
+                        color: var(--horizon-slate-50, #f8fafc);
                         padding: 0.55rem 0.75rem;
                         border-radius: 8px;
                         font-size: 0.875rem;
@@ -448,15 +448,15 @@
                         transition: border-color 0.15s, box-shadow 0.15s;
                     }
                     .param-input-text:focus, .param-select:focus {
-                        border-color: #3b82f6;
-                        box-shadow: 0 0 0 2px rgba(59, 130, 246, 0.25);
+                        border-color: var(--horizon-blue-500, #3b82f6);
+                        box-shadow: 0 0 0 2px var(--horizon-rgba-59-130-246-0-25, rgba(59, 130, 246, 0.25));
                     }
                     .param-toggle-row {
                         display: flex;
                         align-items: center;
                         justify-content: space-between;
-                        background: #1e293b;
-                        border: 1px solid #334155;
+                        background: var(--horizon-slate-800, #1e293b);
+                        border: 1px solid var(--horizon-slate-700, #334155);
                         padding: 0.65rem 0.85rem;
                         border-radius: 8px;
                     }
@@ -481,7 +481,7 @@
                         position: absolute;
                         cursor: pointer;
                         top: 0; left: 0; right: 0; bottom: 0;
-                        background-color: #475569;
+                        background-color: var(--horizon-slate-600, #475569);
                         transition: .2s;
                         border-radius: 9999px;
                     }
@@ -492,28 +492,28 @@
                         width: 16px;
                         left: 3px;
                         bottom: 3px;
-                        background-color: white;
+                        background-color: var(--horizon-white, white);
                         transition: .2s;
                         border-radius: 50%;
                     }
                     .param-toggle-btn input:checked + .param-toggle-slider {
-                        background-color: #2563eb;
+                        background-color: var(--horizon-blue-600, #2563eb);
                     }
                     .param-toggle-btn input:checked + .param-toggle-slider:before {
                         transform: translateX(18px);
                     }
                     .horizon-modal-footer {
                         padding: 1rem 1.5rem;
-                        background: #1e293b;
-                        border-top: 1px solid #334155;
+                        background: var(--horizon-slate-800, #1e293b);
+                        border-top: 1px solid var(--horizon-slate-700, #334155);
                         display: flex;
                         justify-content: flex-end;
                         gap: 0.75rem;
                     }
                     .btn-modal-cancel {
                         background: transparent;
-                        border: 1px solid #475569;
-                        color: #cbd5e1;
+                        border: 1px solid var(--horizon-slate-600, #475569);
+                        color: var(--horizon-slate-300, #cbd5e1);
                         padding: 0.5rem 1rem;
                         border-radius: 8px;
                         font-size: 0.85rem;
@@ -522,13 +522,13 @@
                         transition: all 0.15s;
                     }
                     .btn-modal-cancel:hover {
-                        background: #334155;
-                        color: #ffffff;
+                        background: var(--horizon-slate-700, #334155);
+                        color: var(--horizon-white, #ffffff);
                     }
                     .btn-modal-submit {
-                        background: #2563eb;
+                        background: var(--horizon-blue-600, #2563eb);
                         border: none;
-                        color: #ffffff;
+                        color: var(--horizon-white, #ffffff);
                         padding: 0.5rem 1.25rem;
                         border-radius: 8px;
                         font-size: 0.85rem;
@@ -538,66 +538,66 @@
                         align-items: center;
                         gap: 0.4rem;
                         transition: all 0.15s;
-                        box-shadow: 0 2px 8px rgba(37, 99, 235, 0.4);
+                        box-shadow: 0 2px 8px var(--horizon-rgba-37-99-235-0-4, rgba(37, 99, 235, 0.4));
                     }
                     .btn-modal-submit:hover {
-                        background: #1d4ed8;
+                        background: var(--horizon-blue-700, #1d4ed8);
                     }
 
                     /* Light Theme Modal Overrides */
                     .horizon-container:not(.theme-dark) .horizon-modal-overlay {
-                        background: rgba(15, 23, 42, 0.45);
+                        background: var(--horizon-rgba-15-23-42-0-45, rgba(15, 23, 42, 0.45));
                     }
                     .horizon-container:not(.theme-dark) .horizon-modal-dialog {
-                        background: #ffffff;
-                        color: #0f172a;
-                        border: 1px solid #cbd5e1;
-                        box-shadow: 0 20px 45px -10px rgba(15, 23, 42, 0.22), 0 4px 12px rgba(15, 23, 42, 0.08);
+                        background: var(--horizon-white, #ffffff);
+                        color: var(--horizon-slate-900, #0f172a);
+                        border: 1px solid var(--horizon-slate-300, #cbd5e1);
+                        box-shadow: 0 20px 45px -10px var(--horizon-rgba-15-23-42-0-22, rgba(15, 23, 42, 0.22)), 0 4px 12px var(--horizon-rgba-15-23-42-0-08, rgba(15, 23, 42, 0.08));
                     }
                     .horizon-container:not(.theme-dark) .horizon-modal-header {
-                        background: #f8fafc;
-                        border-bottom: 1px solid #cbd5e1;
+                        background: var(--horizon-slate-50, #f8fafc);
+                        border-bottom: 1px solid var(--horizon-slate-300, #cbd5e1);
                     }
                     .horizon-container:not(.theme-dark) .horizon-modal-title {
-                        color: #0f172a;
+                        color: var(--horizon-slate-900, #0f172a);
                     }
                     .horizon-container:not(.theme-dark) .horizon-modal-close {
-                        color: #64748b;
+                        color: var(--horizon-slate-500, #64748b);
                     }
                     .horizon-container:not(.theme-dark) .horizon-modal-close:hover {
-                        color: #0f172a;
-                        background: #e2e8f0;
+                        color: var(--horizon-slate-900, #0f172a);
+                        background: var(--horizon-slate-200, #e2e8f0);
                     }
                     .horizon-container:not(.theme-dark) .param-label {
-                        color: #0f172a;
+                        color: var(--horizon-slate-900, #0f172a);
                         font-weight: 700;
                     }
                     .horizon-container:not(.theme-dark) .param-desc {
-                        color: #475569;
+                        color: var(--horizon-slate-600, #475569);
                     }
                     .horizon-container:not(.theme-dark) .param-input-text,
                     .horizon-container:not(.theme-dark) .param-select {
-                        background: #ffffff;
-                        border: 1px solid #94a3b8;
-                        color: #0f172a;
+                        background: var(--horizon-white, #ffffff);
+                        border: 1px solid var(--horizon-slate-400, #94a3b8);
+                        color: var(--horizon-slate-900, #0f172a);
                     }
                     .horizon-container:not(.theme-dark) .param-toggle-row {
-                        background: #f8fafc;
-                        border: 1px solid #cbd5e1;
+                        background: var(--horizon-slate-50, #f8fafc);
+                        border: 1px solid var(--horizon-slate-300, #cbd5e1);
                     }
                     .horizon-container:not(.theme-dark) .horizon-modal-footer {
-                        background: #f8fafc;
-                        border-top: 1px solid #cbd5e1;
+                        background: var(--horizon-slate-50, #f8fafc);
+                        border-top: 1px solid var(--horizon-slate-300, #cbd5e1);
                     }
                     .horizon-container:not(.theme-dark) .btn-modal-cancel {
-                        background: #ffffff;
-                        border: 1px solid #cbd5e1;
-                        color: #334155;
+                        background: var(--horizon-white, #ffffff);
+                        border: 1px solid var(--horizon-slate-300, #cbd5e1);
+                        color: var(--horizon-slate-700, #334155);
                         font-weight: 600;
                     }
                     .horizon-container:not(.theme-dark) .btn-modal-cancel:hover {
-                        background: #f1f5f9;
-                        color: #0f172a;
+                        background: var(--horizon-slate-100, #f1f5f9);
+                        color: var(--horizon-slate-900, #0f172a);
                     }
 
                     /* Dark Theme Base and Contextual Theme Overrides */
@@ -605,142 +605,142 @@
                     [data-theme="dark"] .horizon-container:not(.theme-light),
                     html[data-theme="dark"] #horizon-job-app:not(.theme-light),
                     body.jenkins-dark #horizon-job-app:not(.theme-light) {
-                        color: #f8fafc;
+                        color: var(--horizon-slate-50, #f8fafc);
                     }
 
                     .horizon-container.theme-dark .horizon-hero,
                     [data-theme="dark"] .horizon-container:not(.theme-light) .horizon-hero,
                     html[data-theme="dark"] #horizon-job-app:not(.theme-light) .horizon-hero,
                     body.jenkins-dark #horizon-job-app:not(.theme-light) .horizon-hero {
-                        background: linear-gradient(135deg, #0b1329 0%, #172554 50%, #0f172a 100%);
-                        border: 1px solid rgba(255, 255, 255, 0.08);
-                        box-shadow: 0 10px 30px -10px rgba(0, 0, 0, 0.5);
+                        background: linear-gradient(135deg, var(--horizon-c-0b1329, #0b1329) 0%, var(--horizon-c-172554, #172554) 50%, var(--horizon-slate-900, #0f172a) 100%);
+                        border: 1px solid var(--horizon-rgba-255-255-255-0-08, rgba(255, 255, 255, 0.08));
+                        box-shadow: 0 10px 30px -10px var(--horizon-rgba-0-0-0-0-5, rgba(0, 0, 0, 0.5));
                     }
 
                     .horizon-container.theme-dark .filter-bar,
                     [data-theme="dark"] .horizon-container:not(.theme-light) .filter-bar,
                     html[data-theme="dark"] #horizon-job-app:not(.theme-light) .filter-bar,
                     body.jenkins-dark #horizon-job-app:not(.theme-light) .filter-bar {
-                        background: #0f172a;
-                        border: 1px solid #1e293b;
-                        box-shadow: 0 4px 16px -2px rgba(0, 0, 0, 0.35);
+                        background: var(--horizon-slate-900, #0f172a);
+                        border: 1px solid var(--horizon-slate-800, #1e293b);
+                        box-shadow: 0 4px 16px -2px var(--horizon-rgba-0-0-0-0-35, rgba(0, 0, 0, 0.35));
                     }
 
                     .horizon-container.theme-dark .search-input,
                     [data-theme="dark"] .horizon-container:not(.theme-light) .search-input,
                     html[data-theme="dark"] #horizon-job-app:not(.theme-light) .search-input,
                     body.jenkins-dark #horizon-job-app:not(.theme-light) .search-input {
-                        background: #1e293b;
-                        border: 1px solid #334155;
-                        color: #f8fafc;
+                        background: var(--horizon-slate-800, #1e293b);
+                        border: 1px solid var(--horizon-slate-700, #334155);
+                        color: var(--horizon-slate-50, #f8fafc);
                     }
                     .horizon-container.theme-dark .search-input::placeholder,
                     [data-theme="dark"] .horizon-container:not(.theme-light) .search-input::placeholder,
                     html[data-theme="dark"] #horizon-job-app:not(.theme-light) .search-input::placeholder,
                     body.jenkins-dark #horizon-job-app:not(.theme-light) .search-input::placeholder {
-                        color: #64748b;
+                        color: var(--horizon-slate-500, #64748b);
                     }
                     .horizon-container.theme-dark .search-input:focus,
                     [data-theme="dark"] .horizon-container:not(.theme-light) .search-input:focus,
                     html[data-theme="dark"] #horizon-job-app:not(.theme-light) .search-input:focus,
                     body.jenkins-dark #horizon-job-app:not(.theme-light) .search-input:focus {
-                        border-color: #3b82f6;
-                        box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.25);
+                        border-color: var(--horizon-blue-500, #3b82f6);
+                        box-shadow: 0 0 0 3px var(--horizon-rgba-59-130-246-0-25, rgba(59, 130, 246, 0.25));
                     }
 
                     .horizon-container.theme-dark .filter-pill,
                     [data-theme="dark"] .horizon-container:not(.theme-light) .filter-pill,
                     html[data-theme="dark"] #horizon-job-app:not(.theme-light) .filter-pill,
                     body.jenkins-dark #horizon-job-app:not(.theme-light) .filter-pill {
-                        background: #1e293b;
-                        border: 1px solid #334155;
-                        color: #cbd5e1;
+                        background: var(--horizon-slate-800, #1e293b);
+                        border: 1px solid var(--horizon-slate-700, #334155);
+                        color: var(--horizon-slate-300, #cbd5e1);
                     }
                     .horizon-container.theme-dark .filter-pill:hover,
                     [data-theme="dark"] .horizon-container:not(.theme-light) .filter-pill:hover,
                     html[data-theme="dark"] #horizon-job-app:not(.theme-light) .filter-pill:hover,
                     body.jenkins-dark #horizon-job-app:not(.theme-light) .filter-pill:hover {
-                        background: #334155;
-                        color: #ffffff;
-                        border-color: #475569;
+                        background: var(--horizon-slate-700, #334155);
+                        color: var(--horizon-white, #ffffff);
+                        border-color: var(--horizon-slate-600, #475569);
                     }
                     .horizon-container.theme-dark .filter-pill.active,
                     [data-theme="dark"] .horizon-container:not(.theme-light) .filter-pill.active,
                     html[data-theme="dark"] #horizon-job-app:not(.theme-light) .filter-pill.active,
                     body.jenkins-dark #horizon-job-app:not(.theme-light) .filter-pill.active {
-                        background: #2563eb;
-                        color: #ffffff;
-                        border-color: #2563eb;
-                        box-shadow: 0 2px 8px rgba(37, 99, 235, 0.4);
+                        background: var(--horizon-blue-600, #2563eb);
+                        color: var(--horizon-white, #ffffff);
+                        border-color: var(--horizon-blue-600, #2563eb);
+                        box-shadow: 0 2px 8px var(--horizon-rgba-37-99-235-0-4, rgba(37, 99, 235, 0.4));
                     }
 
                     .horizon-container.theme-dark .runs-card,
                     [data-theme="dark"] .horizon-container:not(.theme-light) .runs-card,
                     html[data-theme="dark"] #horizon-job-app:not(.theme-light) .runs-card,
                     body.jenkins-dark #horizon-job-app:not(.theme-light) .runs-card {
-                        background: #0f172a;
-                        border: 1px solid #1e293b;
-                        box-shadow: 0 10px 30px -10px rgba(0, 0, 0, 0.5);
+                        background: var(--horizon-slate-900, #0f172a);
+                        border: 1px solid var(--horizon-slate-800, #1e293b);
+                        box-shadow: 0 10px 30px -10px var(--horizon-rgba-0-0-0-0-5, rgba(0, 0, 0, 0.5));
                     }
                     .horizon-container.theme-dark .runs-table th,
                     [data-theme="dark"] .horizon-container:not(.theme-light) .runs-table th,
                     html[data-theme="dark"] #horizon-job-app:not(.theme-light) .runs-table th,
                     body.jenkins-dark #horizon-job-app:not(.theme-light) .runs-table th {
-                        background: #1e293b;
-                        color: #94a3b8;
-                        border-bottom: 1px solid #334155;
+                        background: var(--horizon-slate-800, #1e293b);
+                        color: var(--horizon-slate-400, #94a3b8);
+                        border-bottom: 1px solid var(--horizon-slate-700, #334155);
                     }
                     .horizon-container.theme-dark .runs-table td,
                     [data-theme="dark"] .horizon-container:not(.theme-light) .runs-table td,
                     html[data-theme="dark"] #horizon-job-app:not(.theme-light) .runs-table td,
                     body.jenkins-dark #horizon-job-app:not(.theme-light) .runs-table td {
-                        border-bottom: 1px solid #1e293b;
-                        color: #cbd5e1;
+                        border-bottom: 1px solid var(--horizon-slate-800, #1e293b);
+                        color: var(--horizon-slate-300, #cbd5e1);
                     }
                     .horizon-container.theme-dark .run-number-link,
                     [data-theme="dark"] .horizon-container:not(.theme-light) .run-number-link,
                     html[data-theme="dark"] #horizon-job-app:not(.theme-light) .run-number-link,
                     body.jenkins-dark #horizon-job-app:not(.theme-light) .run-number-link {
-                        color: #60a5fa;
+                        color: var(--horizon-blue-400, #60a5fa);
                     }
                     .horizon-container.theme-dark .run-number-link:hover,
                     [data-theme="dark"] .horizon-container:not(.theme-light) .run-number-link:hover,
                     html[data-theme="dark"] #horizon-job-app:not(.theme-light) .run-number-link:hover,
                     body.jenkins-dark #horizon-job-app:not(.theme-light) .run-number-link:hover {
-                        color: #93c5fd;
+                        color: var(--horizon-c-93c5fd, #93c5fd);
                     }
 
                     .run-subtext {
-                        color: #64748b;
+                        color: var(--horizon-slate-500, #64748b);
                     }
                     .horizon-container.theme-dark .run-subtext,
                     [data-theme="dark"] .horizon-container:not(.theme-light) .run-subtext,
                     html[data-theme="dark"] #horizon-job-app:not(.theme-light) .run-subtext,
                     body.jenkins-dark #horizon-job-app:not(.theme-light) .run-subtext {
-                        color: #94a3b8;
+                        color: var(--horizon-slate-400, #94a3b8);
                     }
                     .horizon-container.theme-dark .run-duration-col,
                     [data-theme="dark"] .horizon-container:not(.theme-light) .run-duration-col,
                     html[data-theme="dark"] #horizon-job-app:not(.theme-light) .run-duration-col,
                     body.jenkins-dark #horizon-job-app:not(.theme-light) .run-duration-col {
-                        color: #cbd5e1;
+                        color: var(--horizon-slate-300, #cbd5e1);
                     }
 
                     .horizon-container.theme-dark .action-link-btn,
                     [data-theme="dark"] .horizon-container:not(.theme-light) .action-link-btn,
                     html[data-theme="dark"] #horizon-job-app:not(.theme-light) .action-link-btn,
                     body.jenkins-dark #horizon-job-app:not(.theme-light) .action-link-btn {
-                        background: #1e293b;
-                        border: 1px solid #334155;
-                        color: #cbd5e1;
+                        background: var(--horizon-slate-800, #1e293b);
+                        border: 1px solid var(--horizon-slate-700, #334155);
+                        color: var(--horizon-slate-300, #cbd5e1);
                     }
                     .horizon-container.theme-dark .action-link-btn:hover,
                     [data-theme="dark"] .horizon-container:not(.theme-light) .action-link-btn:hover,
                     html[data-theme="dark"] #horizon-job-app:not(.theme-light) .action-link-btn:hover,
                     body.jenkins-dark #horizon-job-app:not(.theme-light) .action-link-btn:hover {
-                        background: #2563eb;
-                        color: #ffffff;
-                        border-color: #2563eb;
+                        background: var(--horizon-blue-600, #2563eb);
+                        color: var(--horizon-white, #ffffff);
+                        border-color: var(--horizon-blue-600, #2563eb);
                     }
 
                     /* Dark Theme Row Hover and Highlight */
@@ -752,34 +752,34 @@
                     html[data-theme="dark"] #horizon-job-app:not(.theme-light) .runs-table tbody tr:hover td,
                     body.jenkins-dark #horizon-job-app:not(.theme-light) .runs-table tbody tr:hover,
                     body.jenkins-dark #horizon-job-app:not(.theme-light) .runs-table tbody tr:hover td {
-                        background: #1e293b !important;
-                        color: #f8fafc;
+                        background: var(--horizon-slate-800, #1e293b) !important;
+                        color: var(--horizon-slate-50, #f8fafc);
                     }
                     .horizon-container.theme-dark .runs-table tbody tr:hover td:first-child,
                     [data-theme="dark"] .horizon-container:not(.theme-light) .runs-table tbody tr:hover td:first-child,
                     html[data-theme="dark"] #horizon-job-app:not(.theme-light) .runs-table tbody tr:hover td:first-child,
                     body.jenkins-dark #horizon-job-app:not(.theme-light) .runs-table tbody tr:hover td:first-child {
-                        box-shadow: inset 4px 0 0 0 #38bdf8;
+                        box-shadow: inset 4px 0 0 0 var(--horizon-sky-400, #38bdf8);
                     }
                     .horizon-container.theme-dark .runs-table tbody tr:hover .run-subtext,
                     [data-theme="dark"] .horizon-container:not(.theme-light) .runs-table tbody tr:hover .run-subtext,
                     html[data-theme="dark"] #horizon-job-app:not(.theme-light) .runs-table tbody tr:hover .run-subtext,
                     body.jenkins-dark #horizon-job-app:not(.theme-light) .runs-table tbody tr:hover .run-subtext {
-                        color: #cbd5e1 !important;
+                        color: var(--horizon-slate-300, #cbd5e1) !important;
                     }
                     .horizon-container.theme-dark .runs-table tbody tr:hover .run-duration-col,
                     [data-theme="dark"] .horizon-container:not(.theme-light) .runs-table tbody tr:hover .run-duration-col,
                     html[data-theme="dark"] #horizon-job-app:not(.theme-light) .runs-table tbody tr:hover .run-duration-col,
                     body.jenkins-dark #horizon-job-app:not(.theme-light) .runs-table tbody tr:hover .run-duration-col {
-                        color: #f8fafc !important;
+                        color: var(--horizon-slate-50, #f8fafc) !important;
                     }
                     .horizon-container.theme-dark .runs-table tbody tr:hover .action-link-btn,
                     [data-theme="dark"] .horizon-container:not(.theme-light) .runs-table tbody tr:hover .action-link-btn,
                     html[data-theme="dark"] #horizon-job-app:not(.theme-light) .runs-table tbody tr:hover .action-link-btn,
                     body.jenkins-dark #horizon-job-app:not(.theme-light) .runs-table tbody tr:hover .action-link-btn {
-                        background: #27374f;
-                        border-color: #3b4f6e;
-                        color: #f8fafc;
+                        background: var(--horizon-c-27374f, #27374f);
+                        border-color: var(--horizon-c-3b4f6e, #3b4f6e);
+                        color: var(--horizon-slate-50, #f8fafc);
                     }
 
                     /* Dark Theme Status Pills */
@@ -787,9 +787,9 @@
                     [data-theme="dark"] .horizon-container:not(.theme-light) .pill-success,
                     html[data-theme="dark"] #horizon-job-app:not(.theme-light) .pill-success,
                     body.jenkins-dark #horizon-job-app:not(.theme-light) .pill-success {
-                        background: rgba(16, 185, 129, 0.2);
-                        color: #34d399;
-                        border: 1px solid rgba(52, 211, 153, 0.4);
+                        background: var(--horizon-rgba-16-185-129-0-2, rgba(16, 185, 129, 0.2));
+                        color: var(--horizon-emerald-400, #34d399);
+                        border: 1px solid var(--horizon-rgba-52-211-153-0-4, rgba(52, 211, 153, 0.4));
                     }
                     .horizon-container.theme-dark .pill-failed,
                     .horizon-container.theme-dark .pill-failure,
@@ -799,95 +799,95 @@
                     html[data-theme="dark"] #horizon-job-app:not(.theme-light) .pill-failure,
                     body.jenkins-dark #horizon-job-app:not(.theme-light) .pill-failed,
                     body.jenkins-dark #horizon-job-app:not(.theme-light) .pill-failure {
-                        background: rgba(239, 68, 68, 0.2);
-                        color: #f87171;
-                        border: 1px solid rgba(248, 113, 113, 0.4);
+                        background: var(--horizon-rgba-239-68-68-0-2, rgba(239, 68, 68, 0.2));
+                        color: var(--horizon-red-400, #f87171);
+                        border: 1px solid var(--horizon-rgba-248-113-113-0-4, rgba(248, 113, 113, 0.4));
                     }
                     .horizon-container.theme-dark .pill-unstable,
                     [data-theme="dark"] .horizon-container:not(.theme-light) .pill-unstable,
                     html[data-theme="dark"] #horizon-job-app:not(.theme-light) .pill-unstable,
                     body.jenkins-dark #horizon-job-app:not(.theme-light) .pill-unstable {
-                        background: rgba(245, 158, 11, 0.2);
-                        color: #fbbf24;
-                        border: 1px solid rgba(251, 191, 36, 0.4);
+                        background: var(--horizon-rgba-245-158-11-0-2, rgba(245, 158, 11, 0.2));
+                        color: var(--horizon-amber-400, #fbbf24);
+                        border: 1px solid var(--horizon-rgba-251-191-36-0-4, rgba(251, 191, 36, 0.4));
                     }
                     .horizon-container.theme-dark .pill-in_progress,
                     [data-theme="dark"] .horizon-container:not(.theme-light) .pill-in_progress,
                     html[data-theme="dark"] #horizon-job-app:not(.theme-light) .pill-in_progress,
                     body.jenkins-dark #horizon-job-app:not(.theme-light) .pill-in_progress {
-                        background: rgba(59, 130, 246, 0.2);
-                        color: #60a5fa;
-                        border: 1px solid rgba(96, 165, 250, 0.4);
+                        background: var(--horizon-rgba-59-130-246-0-2, rgba(59, 130, 246, 0.2));
+                        color: var(--horizon-blue-400, #60a5fa);
+                        border: 1px solid var(--horizon-rgba-96-165-250-0-4, rgba(96, 165, 250, 0.4));
                     }
                     .horizon-container.theme-dark .pill-paused_input,
                     [data-theme="dark"] .horizon-container:not(.theme-light) .pill-paused_input,
                     html[data-theme="dark"] #horizon-job-app:not(.theme-light) .pill-paused_input,
                     body.jenkins-dark #horizon-job-app:not(.theme-light) .pill-paused_input {
-                        background: rgba(245, 158, 11, 0.22);
-                        color: #fbbf24;
-                        border: 1px solid rgba(251, 191, 36, 0.45);
+                        background: var(--horizon-rgba-245-158-11-0-22, rgba(245, 158, 11, 0.22));
+                        color: var(--horizon-amber-400, #fbbf24);
+                        border: 1px solid var(--horizon-rgba-251-191-36-0-45, rgba(251, 191, 36, 0.45));
                     }
                     .horizon-container.theme-dark .action-stop-btn,
                     [data-theme="dark"] .horizon-container:not(.theme-light) .action-stop-btn,
                     html[data-theme="dark"] #horizon-job-app:not(.theme-light) .action-stop-btn,
                     body.jenkins-dark #horizon-job-app:not(.theme-light) .action-stop-btn {
-                        background: rgba(239, 68, 68, 0.16);
-                        border-color: rgba(248, 113, 113, 0.4);
-                        color: #f87171;
+                        background: var(--horizon-rgba-239-68-68-0-16, rgba(239, 68, 68, 0.16));
+                        border-color: var(--horizon-rgba-248-113-113-0-4, rgba(248, 113, 113, 0.4));
+                        color: var(--horizon-red-400, #f87171);
                     }
                     .horizon-container.theme-dark .pill-aborted,
                     [data-theme="dark"] .horizon-container:not(.theme-light) .pill-aborted,
                     html[data-theme="dark"] #horizon-job-app:not(.theme-light) .pill-aborted,
                     body.jenkins-dark #horizon-job-app:not(.theme-light) .pill-aborted {
-                        background: rgba(148, 163, 184, 0.15);
-                        color: #94a3b8;
-                        border: 1px solid rgba(148, 163, 184, 0.3);
+                        background: var(--horizon-rgba-148-163-184-0-15, rgba(148, 163, 184, 0.15));
+                        color: var(--horizon-slate-400, #94a3b8);
+                        border: 1px solid var(--horizon-rgba-148-163-184-0-3, rgba(148, 163, 184, 0.3));
                     }
                     .horizon-container.theme-dark .pill-queued,
                     [data-theme="dark"] .horizon-container:not(.theme-light) .pill-queued,
                     html[data-theme="dark"] #horizon-job-app:not(.theme-light) .pill-queued,
                     body.jenkins-dark #horizon-job-app:not(.theme-light) .pill-queued {
-                        background: rgba(245, 158, 11, 0.2);
-                        color: #fbbf24;
-                        border: 1px solid rgba(251, 191, 36, 0.45);
+                        background: var(--horizon-rgba-245-158-11-0-2, rgba(245, 158, 11, 0.2));
+                        color: var(--horizon-amber-400, #fbbf24);
+                        border: 1px solid var(--horizon-rgba-251-191-36-0-45, rgba(251, 191, 36, 0.45));
                     }
                     .horizon-container.theme-dark .run-row-queued,
                     [data-theme="dark"] .horizon-container:not(.theme-light) .run-row-queued,
                     html[data-theme="dark"] #horizon-job-app:not(.theme-light) .run-row-queued,
                     body.jenkins-dark #horizon-job-app:not(.theme-light) .run-row-queued {
-                        background: rgba(245, 158, 11, 0.08);
+                        background: var(--horizon-rgba-245-158-11-0-08, rgba(245, 158, 11, 0.08));
                     }
                     .horizon-container.theme-dark .run-row-queued:hover,
                     [data-theme="dark"] .horizon-container:not(.theme-light) .run-row-queued:hover,
                     html[data-theme="dark"] #horizon-job-app:not(.theme-light) .run-row-queued:hover,
                     body.jenkins-dark #horizon-job-app:not(.theme-light) .run-row-queued:hover {
-                        background: rgba(245, 158, 11, 0.13) !important;
+                        background: var(--horizon-rgba-245-158-11-0-13, rgba(245, 158, 11, 0.13)) !important;
                     }
                     .horizon-container.theme-dark .queued-why-text,
                     [data-theme="dark"] .horizon-container:not(.theme-light) .queued-why-text,
                     html[data-theme="dark"] #horizon-job-app:not(.theme-light) .queued-why-text,
                     body.jenkins-dark #horizon-job-app:not(.theme-light) .queued-why-text {
-                        color: #fbbf24;
+                        color: var(--horizon-amber-400, #fbbf24);
                     }
                     .horizon-container.theme-dark .queued-item-badge,
                     [data-theme="dark"] .horizon-container:not(.theme-light) .queued-item-badge,
                     html[data-theme="dark"] #horizon-job-app:not(.theme-light) .queued-item-badge,
                     body.jenkins-dark #horizon-job-app:not(.theme-light) .queued-item-badge {
-                        color: #fbbf24;
+                        color: var(--horizon-amber-400, #fbbf24);
                     }
                     .horizon-container.theme-dark .job-queued-banner,
                     [data-theme="dark"] .horizon-container:not(.theme-light) .job-queued-banner,
                     html[data-theme="dark"] #horizon-job-app:not(.theme-light) .job-queued-banner,
                     body.jenkins-dark #horizon-job-app:not(.theme-light) .job-queued-banner {
-                        background: rgba(245, 158, 11, 0.15);
-                        border-color: rgba(251, 191, 36, 0.35);
-                        color: #fde68a;
+                        background: var(--horizon-rgba-245-158-11-0-15, rgba(245, 158, 11, 0.15));
+                        border-color: var(--horizon-rgba-251-191-36-0-35, rgba(251, 191, 36, 0.35));
+                        color: var(--horizon-c-fde68a, #fde68a);
                     }
                     .horizon-container.theme-dark .queue-param-chip,
                     [data-theme="dark"] .horizon-container:not(.theme-light) .queue-param-chip,
                     html[data-theme="dark"] #horizon-job-app:not(.theme-light) .queue-param-chip,
                     body.jenkins-dark #horizon-job-app:not(.theme-light) .queue-param-chip {
-                        background: rgba(245, 158, 11, 0.18);
-                        color: #fde68a;
-                        border-color: rgba(251, 191, 36, 0.35);
+                        background: var(--horizon-rgba-245-158-11-0-18, rgba(245, 158, 11, 0.18));
+                        color: var(--horizon-c-fde68a, #fde68a);
+                        border-color: var(--horizon-rgba-251-191-36-0-35, rgba(251, 191, 36, 0.35));
                     }

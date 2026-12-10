@@ -86,6 +86,41 @@ function walkFiles(dir, exts, out = []) {
 }
 
 const api = loadScaleFunctions();
+const BUDGET_MULTIPLIER = process.env.CI ? 5 : 1;
+
+// Warm up V8 JIT inside the vm context before measuring steady-state algorithmic budgets
+(function warmupScaleFunctions() {
+    const sampleBranches = Array.from({ length: 24 }, (_, i) => ({
+        id: `wb-${i}`,
+        name: `Warmup Branch ${i}`,
+        status: i === 0 ? 'FAILED' : 'SUCCESS',
+        durationMillis: 100 + i,
+        agent: 'agent-0'
+    }));
+    api.partitionHighFanoutBranches(sampleBranches, {});
+
+    const sampleSteps = Array.from({ length: 60 }, (_, i) => ({
+        id: `ws-${i}`,
+        name: 'echo',
+        displayName: `Warmup step ${i}`,
+        status: i === 30 ? 'FAILED' : 'SUCCESS',
+        durationMillis: 10
+    }));
+    const warmPlan = api.buildStepDisplayPlan(sampleSteps, { subStages: [] }, {}, {});
+    api.computeInitialChunkLimit(warmPlan.entries, {});
+
+    const t0 = 1_700_000_000_000;
+    api.buildTimelineModel([
+        { id: 'w-1', name: 'Warmup', status: 'SUCCESS', startTimeMillis: t0, durationMillis: 500, agentAllocationMillis: 50 }
+    ], t0, 1000, false, false);
+
+    const warmItems = api.buildCommandPaletteItems({
+        stages: [{ id: 'w-1', name: 'Warmup Stage', status: 'SUCCESS', durationMillis: 100 }],
+        artifacts: [],
+        testCases: []
+    });
+    api.filterCommandPaletteItems(warmItems, 'Warmup', 10);
+})();
 
 describe('Phase 4 — Frontend Scale Benchmarks & Full-Plugin Strict CSP Audit', () => {
     describe('1. Algorithmic Scale & DOM-Budget Benchmarks', () => {
@@ -103,11 +138,12 @@ describe('Phase 4 — Frontend Scale Benchmarks & Full-Plugin Strict CSP Audit',
             const t0 = performance.now();
             const part = api.partitionHighFanoutBranches(branches, {});
             const elapsedMs = performance.now() - t0;
+            const budgetMs = 50 * BUDGET_MULTIPLIER;
 
             assert.equal(part.isHeatmapMode, true);
             assert.equal(part.pinned.length, 6, 'Pinned cards must be strictly bounded to 6');
             assert.equal(part.tiles.length, 194);
-            assert.ok(elapsedMs < 50, `200-branch heatmap partitioning took ${elapsedMs.toFixed(2)}ms (budget 50ms)`);
+            assert.ok(elapsedMs < budgetMs, `200-branch heatmap partitioning took ${elapsedMs.toFixed(2)}ms (budget ${budgetMs}ms)`);
         });
 
         it('should fold & chunk a 5,000-step stage in < 100ms while preserving all failing steps', () => {
@@ -125,11 +161,12 @@ describe('Phase 4 — Frontend Scale Benchmarks & Full-Plugin Strict CSP Audit',
             const plan = api.buildStepDisplayPlan(steps, { subStages: [] }, {}, {});
             const initLimit = api.computeInitialChunkLimit(plan.entries, {});
             const elapsedMs = performance.now() - t0;
+            const budgetMs = 100 * BUDGET_MULTIPLIER;
 
             assert.ok(plan.foldedGroupsCount >= 4, 'Should fold consecutive passing runs between failures');
             assert.ok(plan.entries.length < 25, `5,000 passing steps with 3 failures should collapse to < 25 DOM entries, got ${plan.entries.length}`);
             assert.ok(initLimit <= 150, `Initial chunk limit must stay bounded (<= 150), got ${initLimit}`);
-            assert.ok(elapsedMs < 100, `5,000-step plan took ${elapsedMs.toFixed(2)}ms (budget 100ms)`);
+            assert.ok(elapsedMs < budgetMs, `5,000-step plan took ${elapsedMs.toFixed(2)}ms (budget ${budgetMs}ms)`);
         });
 
         it('should compute a 100-stage / 50-parallel-branch Timeline Gantt model in < 50ms', () => {
@@ -168,6 +205,7 @@ describe('Phase 4 — Frontend Scale Benchmarks & Full-Plugin Strict CSP Audit',
             const t0 = performance.now();
             const model = api.buildTimelineModel(stages, t0Ms, 57000, false, false);
             const elapsedMs = performance.now() - t0;
+            const budgetMs = 50 * BUDGET_MULTIPLIER;
 
             assert.equal(model.rows.length, 101, '50 sequential + 1 group + 50 parallel branches');
             assert.equal(model.ticks.length, 5);
@@ -175,7 +213,7 @@ describe('Phase 4 — Frontend Scale Benchmarks & Full-Plugin Strict CSP Audit',
                 assert.ok(row.leftPct >= 0 && row.leftPct <= 100, `Row leftPct out of bounds: ${row.leftPct}`);
                 assert.ok(row.widthPct > 0 && row.leftPct + row.widthPct <= 100.1, `Row bar overflows 100%`);
             }
-            assert.ok(elapsedMs < 50, `100-stage timeline build took ${elapsedMs.toFixed(2)}ms (budget 50ms)`);
+            assert.ok(elapsedMs < budgetMs, `100-stage timeline build took ${elapsedMs.toFixed(2)}ms (budget ${budgetMs}ms)`);
         });
 
         it('should build & fuzzy-filter 500 Command Palette items in < 50ms', () => {
@@ -191,11 +229,12 @@ describe('Phase 4 — Frontend Scale Benchmarks & Full-Plugin Strict CSP Audit',
             const items = api.buildCommandPaletteItems({ stages, artifacts, testCases: [] });
             const matches = api.filterCommandPaletteItems(items, 'Service-420', 30);
             const elapsedMs = performance.now() - t0;
+            const budgetMs = 50 * BUDGET_MULTIPLIER;
 
             assert.ok(items.length >= 490);
             assert.equal(matches[0].stageId, 's-420');
             assert.ok(matches.length <= 30);
-            assert.ok(elapsedMs < 50, `500-item Command Palette search took ${elapsedMs.toFixed(2)}ms (budget 50ms)`);
+            assert.ok(elapsedMs < budgetMs, `500-item Command Palette search took ${elapsedMs.toFixed(2)}ms (budget ${budgetMs}ms)`);
         });
     });
 

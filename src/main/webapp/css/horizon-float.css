@@ -12,7 +12,7 @@
     border-radius: 8px;
     padding: 0.75rem 1rem;
     margin: 1rem 0 1.25rem 0;
-    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.05);
+    box-shadow: 0 1px 3px var(--horizon-rgba-0-0-0-0-05, rgba(0, 0, 0, 0.05));
     font-family: inherit;
     color: var(--text-color, #1e293b);
     width: 100% !important;
@@ -28,7 +28,7 @@
     border-radius: 8px;
     padding: 0.75rem 1rem;
     margin: 1rem 0;
-    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.05);
+    box-shadow: 0 1px 3px var(--horizon-rgba-0-0-0-0-05, rgba(0, 0, 0, 0.05));
     font-family: inherit;
     color: var(--text-color, #1e293b);
     width: 100% !important;
@@ -61,7 +61,7 @@
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    color: #0284c7;
+    color: var(--horizon-sky-600, #0284c7);
 }
 
 .horizon-floating-title,
@@ -156,49 +156,49 @@
 }
 
 .horizon-float-badge.status-success {
-    background: rgba(16, 185, 129, 0.15);
-    color: #10b981;
-    border: 1px solid rgba(16, 185, 129, 0.3);
+    background: var(--horizon-rgba-16-185-129-0-15, rgba(16, 185, 129, 0.15));
+    color: var(--horizon-emerald-500, #10b981);
+    border: 1px solid var(--horizon-rgba-16-185-129-0-3, rgba(16, 185, 129, 0.3));
 }
 
 .horizon-float-badge.status-failure,
 .horizon-float-badge.status-failed {
-    background: rgba(239, 68, 68, 0.15);
-    color: #ef4444;
-    border: 1px solid rgba(239, 68, 68, 0.3);
+    background: var(--horizon-rgba-239-68-68-0-15, rgba(239, 68, 68, 0.15));
+    color: var(--horizon-red-500, #ef4444);
+    border: 1px solid var(--horizon-rgba-239-68-68-0-3, rgba(239, 68, 68, 0.3));
 }
 
 .horizon-float-badge.status-unstable {
-    background: rgba(245, 158, 11, 0.15);
-    color: #f59e0b;
-    border: 1px solid rgba(245, 158, 11, 0.3);
+    background: var(--horizon-rgba-245-158-11-0-15, rgba(245, 158, 11, 0.15));
+    color: var(--horizon-amber-500, #f59e0b);
+    border: 1px solid var(--horizon-rgba-245-158-11-0-3, rgba(245, 158, 11, 0.3));
 }
 
 .horizon-float-badge.status-in_progress,
 .horizon-float-badge.status-building {
-    background: rgba(2, 132, 199, 0.15);
-    color: #0284c7;
-    border: 1px solid rgba(2, 132, 199, 0.3);
+    background: var(--horizon-rgba-2-132-199-0-15, rgba(2, 132, 199, 0.15));
+    color: var(--horizon-sky-600, #0284c7);
+    border: 1px solid var(--horizon-rgba-2-132-199-0-3, rgba(2, 132, 199, 0.3));
 }
 
 .horizon-float-badge.status-aborted {
-    background: rgba(148, 163, 184, 0.15);
-    color: #94a3b8;
-    border: 1px solid rgba(148, 163, 184, 0.3);
+    background: var(--horizon-rgba-148-163-184-0-15, rgba(148, 163, 184, 0.15));
+    color: var(--horizon-slate-400, #94a3b8);
+    border: 1px solid var(--horizon-rgba-148-163-184-0-3, rgba(148, 163, 184, 0.3));
 }
 
 .horizon-float-badge.status-tests {
-    background: rgba(99, 102, 241, 0.15);
-    color: #818cf8;
-    border: 1px solid rgba(99, 102, 241, 0.3);
+    background: var(--horizon-rgba-99-102-241-0-15, rgba(99, 102, 241, 0.15));
+    color: var(--horizon-c-818cf8, #818cf8);
+    border: 1px solid var(--horizon-rgba-99-102-241-0-3, rgba(99, 102, 241, 0.3));
     text-transform: none;
     font-weight: 600;
 }
 
 .horizon-float-badge.status-tests.tests-failed {
-    background: rgba(239, 68, 68, 0.15);
-    color: #ef4444;
-    border: 1px solid rgba(239, 68, 68, 0.3);
+    background: var(--horizon-rgba-239-68-68-0-15, rgba(239, 68, 68, 0.15));
+    color: var(--horizon-red-500, #ef4444);
+    border: 1px solid var(--horizon-rgba-239-68-68-0-3, rgba(239, 68, 68, 0.3));
 }
 
 .horizon-float-badge.status-artifacts {
@@ -209,16 +209,16 @@
     font-size: 0.72rem;
     font-weight: 600;
     text-decoration: none;
-    background: rgba(2, 132, 199, 0.12);
-    color: #0284c7;
-    border: 1px solid rgba(2, 132, 199, 0.28);
+    background: var(--horizon-rgba-2-132-199-0-12, rgba(2, 132, 199, 0.12));
+    color: var(--horizon-sky-600, #0284c7);
+    border: 1px solid var(--horizon-rgba-2-132-199-0-28, rgba(2, 132, 199, 0.28));
     text-transform: none;
     transition: background 0.15s ease, border-color 0.15s ease;
 }
 
 .horizon-float-badge.status-artifacts:hover {
-    background: rgba(2, 132, 199, 0.22);
-    border-color: #0284c7;
+    background: var(--horizon-rgba-2-132-199-0-22, rgba(2, 132, 199, 0.22));
+    border-color: var(--horizon-sky-600, #0284c7);
     text-decoration: none;
 }
 
@@ -274,32 +274,32 @@
 }
 
 .horizon-float-rail-seg.status-success {
-    background-color: #10b981;
+    background-color: var(--horizon-emerald-500, #10b981);
 }
 
 .horizon-float-rail-seg.status-failed,
 .horizon-float-rail-seg.status-failure {
-    background-color: #ef4444;
+    background-color: var(--horizon-red-500, #ef4444);
 }
 
 .horizon-float-rail-seg.status-unstable,
 .horizon-float-rail-seg.status-paused_input {
-    background-color: #f59e0b;
+    background-color: var(--horizon-amber-500, #f59e0b);
 }
 
 .horizon-float-rail-seg.status-in_progress,
 .horizon-float-rail-seg.status-building {
-    background-color: #0284c7;
+    background-color: var(--horizon-sky-600, #0284c7);
     animation: pulse-seg 1.5s infinite ease-in-out;
 }
 
 .horizon-float-rail-seg.status-aborted {
-    background-color: #94a3b8;
+    background-color: var(--horizon-slate-400, #94a3b8);
 }
 
 .horizon-float-rail-seg.status-skipped,
 .horizon-float-rail-seg[class*="status-skipped"] {
-    background-color: #64748b;
+    background-color: var(--horizon-slate-500, #64748b);
     opacity: 0.55;
 }
 
@@ -350,7 +350,7 @@
 }
 
 .horizon-float-stage-track::-webkit-scrollbar-thumb {
-    background: rgba(148, 163, 184, 0.3);
+    background: var(--horizon-rgba-148-163-184-0-3, rgba(148, 163, 184, 0.3));
     border-radius: 3px;
 }
 
@@ -377,11 +377,11 @@
 }
 
 .horizon-float-stage-pill:hover {
-    border-color: #0284c7;
-    background: rgba(2, 132, 199, 0.06);
+    border-color: var(--horizon-sky-600, #0284c7);
+    background: var(--horizon-rgba-2-132-199-0-06, rgba(2, 132, 199, 0.06));
     transform: translateY(-1px);
     text-decoration: none;
-    color: #0284c7;
+    color: var(--horizon-sky-600, #0284c7);
 }
 
 .horizon-float-stage-status-dot {
@@ -392,32 +392,32 @@
 }
 
 .horizon-float-stage-pill.status-success .horizon-float-stage-status-dot {
-    background-color: #10b981;
+    background-color: var(--horizon-emerald-500, #10b981);
 }
 
 .horizon-float-stage-pill.status-failed .horizon-float-stage-status-dot,
 .horizon-float-stage-pill.status-failure .horizon-float-stage-status-dot {
-    background-color: #ef4444;
+    background-color: var(--horizon-red-500, #ef4444);
 }
 
 .horizon-float-stage-pill.status-unstable .horizon-float-stage-status-dot,
 .horizon-float-stage-pill.status-paused_input .horizon-float-stage-status-dot {
-    background-color: #f59e0b;
+    background-color: var(--horizon-amber-500, #f59e0b);
 }
 
 .horizon-float-stage-pill.status-in_progress .horizon-float-stage-status-dot,
 .horizon-float-stage-pill.status-building .horizon-float-stage-status-dot {
-    background-color: #0284c7;
-    box-shadow: 0 0 0 2px rgba(2, 132, 199, 0.3);
+    background-color: var(--horizon-sky-600, #0284c7);
+    box-shadow: 0 0 0 2px var(--horizon-rgba-2-132-199-0-3, rgba(2, 132, 199, 0.3));
 }
 
 .horizon-float-stage-pill.status-aborted .horizon-float-stage-status-dot {
-    background-color: #94a3b8;
+    background-color: var(--horizon-slate-400, #94a3b8);
 }
 
 .horizon-float-stage-pill.status-skipped .horizon-float-stage-status-dot,
 .horizon-float-stage-pill[class*="status-skipped"] .horizon-float-stage-status-dot {
-    background-color: #64748b;
+    background-color: var(--horizon-slate-500, #64748b);
 }
 
 .horizon-float-stage-name {
@@ -487,9 +487,9 @@
     border-radius: 5px;
     background: linear-gradient(
         90deg,
-        rgba(148, 163, 184, 0.12) 25%,
-        rgba(148, 163, 184, 0.24) 50%,
-        rgba(148, 163, 184, 0.12) 75%
+        var(--horizon-rgba-148-163-184-0-12, rgba(148, 163, 184, 0.12)) 25%,
+        var(--horizon-rgba-148-163-184-0-24, rgba(148, 163, 184, 0.24)) 50%,
+        var(--horizon-rgba-148-163-184-0-12, rgba(148, 163, 184, 0.12)) 75%
     );
     background-size: 200% 100%;
     animation: horizon-skeleton-shimmer 1.4s ease-in-out infinite;
@@ -518,44 +518,44 @@
 
 /* Dark Theme Adjustments */
 [data-theme="dark"] .horizon-float-badge.status-artifacts {
-    background: rgba(56, 189, 248, 0.15);
-    color: #38bdf8;
-    border-color: rgba(56, 189, 248, 0.3);
+    background: var(--horizon-rgba-56-189-248-0-15, rgba(56, 189, 248, 0.15));
+    color: var(--horizon-sky-400, #38bdf8);
+    border-color: var(--horizon-rgba-56-189-248-0-3, rgba(56, 189, 248, 0.3));
 }
 
 [data-theme="dark"] .horizon-floating-actions .horizon-secondary-btn {
-    border-color: rgba(255, 255, 255, 0.15);
-    color: #e2e8f0;
+    border-color: var(--horizon-rgba-255-255-255-0-15, rgba(255, 255, 255, 0.15));
+    color: var(--horizon-slate-200, #e2e8f0);
 }
 
 [data-theme="dark"] .horizon-floating-actions .horizon-secondary-btn:hover {
-    background: rgba(255, 255, 255, 0.08);
-    border-color: #94a3b8;
+    background: var(--horizon-rgba-255-255-255-0-08, rgba(255, 255, 255, 0.08));
+    border-color: var(--horizon-slate-400, #94a3b8);
 }
 
 [data-theme="dark"] .horizon-float-stage-pill {
-    background: rgba(255, 255, 255, 0.03);
-    border-color: rgba(255, 255, 255, 0.08);
-    color: #cbd5e1;
+    background: var(--horizon-rgba-255-255-255-0-03, rgba(255, 255, 255, 0.03));
+    border-color: var(--horizon-rgba-255-255-255-0-08, rgba(255, 255, 255, 0.08));
+    color: var(--horizon-slate-300, #cbd5e1);
 }
 
 [data-theme="dark"] .horizon-float-stage-pill:hover {
-    background: rgba(56, 189, 248, 0.08);
-    border-color: #38bdf8;
-    color: #38bdf8;
+    background: var(--horizon-rgba-56-189-248-0-08, rgba(56, 189, 248, 0.08));
+    border-color: var(--horizon-sky-400, #38bdf8);
+    color: var(--horizon-sky-400, #38bdf8);
 }
 
 [data-theme="dark"] .horizon-float-rail-track {
-    background: rgba(0, 0, 0, 0.25);
-    border-color: rgba(255, 255, 255, 0.08);
+    background: var(--horizon-rgba-0-0-0-0-25, rgba(0, 0, 0, 0.25));
+    border-color: var(--horizon-rgba-255-255-255-0-08, rgba(255, 255, 255, 0.08));
 }
 
 [data-theme="dark"] .horizon-float-skeleton-bar {
     background: linear-gradient(
         90deg,
-        rgba(255, 255, 255, 0.04) 25%,
-        rgba(255, 255, 255, 0.10) 50%,
-        rgba(255, 255, 255, 0.04) 75%
+        var(--horizon-rgba-255-255-255-0-04, rgba(255, 255, 255, 0.04)) 25%,
+        var(--horizon-rgba-255-255-255-0-10, rgba(255, 255, 255, 0.10)) 50%,
+        var(--horizon-rgba-255-255-255-0-04, rgba(255, 255, 255, 0.04)) 75%
     );
     background-size: 200% 100%;
 }

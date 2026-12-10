@@ -76,7 +76,7 @@
                         </thead>
                         <tbody id="runs-tbody">
                             <tr>
-                                <td colspan="6" style="text-align:center; padding: 2.5rem; color:#475569;">
+                                <td colspan="6" style="text-align:center; padding: 2.5rem; color:var(--horizon-slate-600, #475569);">
                                     Loading pipeline activity...
                                 </td>
                             </tr>

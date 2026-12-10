@@ -37,12 +37,12 @@
                             <a href="${runBase}" class="horizon-breadcrumb-link" title="Return to classic Jenkins build page" aria-label="Return to classic Jenkins build page">
                                 <svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="19" y1="12" x2="5" y2="12"/><polyline points="12 19 5 12 12 5"/></svg> Classic Jenkins
                             </a>
-                            <span style="color:#475569; font-size:0.75rem;" aria-hidden="true">/</span>
+                            <span style="color:var(--horizon-slate-600, #475569); font-size:0.75rem;" aria-hidden="true">/</span>
                             <a href="${jobBase}horizon/" class="horizon-breadcrumb-link" title="View all runs for this job" aria-label="View all runs for this job in Job Activity">
                                 <svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h16M4 12h16M4 18h7"/></svg> Job Activity
                             </a>
                         </div>
-                        <span id="screen-mode-hint" style="font-size:0.75rem; color:#94a3b8; font-family:monospace; background:rgba(255,255,255,0.06); padding:2px 8px; border-radius:6px; border:1px solid rgba(255,255,255,0.1);">Embedded in Jenkins</span>
+                        <span id="screen-mode-hint" style="font-size:0.75rem; color:var(--horizon-slate-400, #94a3b8); font-family:monospace; background:var(--horizon-rgba-255-255-255-0-06, rgba(255,255,255,0.06)); padding:2px 8px; border-radius:6px; border:1px solid var(--horizon-rgba-255-255-255-0-1, rgba(255,255,255,0.1));">Embedded in Jenkins</span>
                     </nav>
 
                     <div class="horizon-title-row">
@@ -226,7 +226,7 @@
                     <div class="graph-header">
                         <div class="graph-header-left" style="display:flex; align-items:center; gap:0.75rem;">
                             <h2 class="graph-title">Pipeline Execution Flow</h2>
-                            <span id="refresh-indicator" role="status" aria-live="polite" style="font-size: 0.8rem; color: #475569;">Live updating...</span>
+                            <span id="refresh-indicator" role="status" aria-live="polite" style="font-size: 0.8rem; color: var(--horizon-slate-600, #475569);">Live updating...</span>
                         </div>
                         <div class="graph-controls">
                             <div class="ctrl-group" role="toolbar" aria-label="Layout mode">
@@ -277,32 +277,32 @@
                                 </button>
                                 <div id="graph-export-menu" class="stage-picker-menu graph-export-menu" style="display:none;" role="menu">
                                     <button type="button" class="stage-picker-item" data-h-click="exportPipelineCanvas" data-h-arg="png" role="menuitem">
-                                        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="color:#38bdf8; flex-shrink:0;"><rect x="3" y="3" width="18" height="18" rx="2" ry="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg>
+                                        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="color:var(--horizon-sky-400, #38bdf8); flex-shrink:0;"><rect x="3" y="3" width="18" height="18" rx="2" ry="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg>
                                         <div style="display:flex; flex-direction:column; align-items:flex-start;">
-                                            <span style="font-weight:600; color:#f1f5f9;">Export PNG Image</span>
-                                            <span style="font-size:0.7rem; color:#94a3b8;">High-resolution DAG snapshot</span>
+                                            <span style="font-weight:600; color:var(--horizon-slate-100, #f1f5f9);">Export PNG Image</span>
+                                            <span style="font-size:0.7rem; color:var(--horizon-slate-400, #94a3b8);">High-resolution DAG snapshot</span>
                                         </div>
                                     </button>
                                     <button type="button" class="stage-picker-item" data-h-click="exportPipelineCanvas" data-h-arg="svg" role="menuitem">
-                                        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="color:#c084fc; flex-shrink:0;"><polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 17 12 22 22 17"/><polyline points="2 12 12 17 22 12"/></svg>
+                                        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="color:var(--horizon-purple-400, #c084fc); flex-shrink:0;"><polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 17 12 22 22 17"/><polyline points="2 12 12 17 22 12"/></svg>
                                         <div style="display:flex; flex-direction:column; align-items:flex-start;">
-                                            <span style="font-weight:600; color:#f1f5f9;">Export SVG Vector</span>
-                                            <span style="font-size:0.7rem; color:#94a3b8;">Scalable vector graphics</span>
+                                            <span style="font-weight:600; color:var(--horizon-slate-100, #f1f5f9);">Export SVG Vector</span>
+                                            <span style="font-size:0.7rem; color:var(--horizon-slate-400, #94a3b8);">Scalable vector graphics</span>
                                         </div>
                                     </button>
-                                    <div style="height:1px; background:rgba(255,255,255,0.08); margin:4px 0;"></div>
+                                    <div style="height:1px; background:var(--horizon-rgba-255-255-255-0-08, rgba(255,255,255,0.08)); margin:4px 0;"></div>
                                     <button type="button" class="stage-picker-item" data-h-click="exportPipelineJson" role="menuitem">
-                                        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="color:#34d399; flex-shrink:0;"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/><polyline points="10 9 9 9 8 9"/></svg>
+                                        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="color:var(--horizon-emerald-400, #34d399); flex-shrink:0;"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/><polyline points="10 9 9 9 8 9"/></svg>
                                         <div style="display:flex; flex-direction:column; align-items:flex-start;">
-                                            <span style="font-weight:600; color:#f1f5f9;">Export Telemetry JSON</span>
-                                            <span style="font-size:0.7rem; color:#94a3b8;">Full build nodes &amp; metrics</span>
+                                            <span style="font-weight:600; color:var(--horizon-slate-100, #f1f5f9);">Export Telemetry JSON</span>
+                                            <span style="font-size:0.7rem; color:var(--horizon-slate-400, #94a3b8);">Full build nodes &amp; metrics</span>
                                         </div>
                                     </button>
                                     <button type="button" class="stage-picker-item" data-h-click="copyPipelineJsonToClipboard" role="menuitem">
-                                        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="color:#fbbf24; flex-shrink:0;"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+                                        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="color:var(--horizon-amber-400, #fbbf24); flex-shrink:0;"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
                                         <div style="display:flex; flex-direction:column; align-items:flex-start;">
-                                            <span style="font-weight:600; color:#f1f5f9;">Copy JSON to Clipboard</span>
-                                            <span style="font-size:0.7rem; color:#94a3b8;">Quick copy build model</span>
+                                            <span style="font-weight:600; color:var(--horizon-slate-100, #f1f5f9);">Copy JSON to Clipboard</span>
+                                            <span style="font-size:0.7rem; color:var(--horizon-slate-400, #94a3b8);">Quick copy build model</span>
                                         </div>
                                     </button>
                                 </div>
@@ -316,7 +316,7 @@
                     <div id="graph-minimized-strip" class="graph-minimized-strip" style="display:none;" role="navigation" aria-label="Compact pipeline stage strip"></div>
                     <div class="graph-canvas-container" style="position:relative;">
                         <div id="pipeline-flow" class="pipeline-flow" role="group" aria-label="Pipeline stage flow">
-                            <div style="padding: 2rem; color: #64748b;">Loading pipeline graph...</div>
+                            <div style="padding: 2rem; color: var(--horizon-slate-500, #64748b);">Loading pipeline graph...</div>
                         </div>
                         <!-- Floating Canvas Toolbar in Bottom Right -->
                         <div class="flow-canvas-toolbar" role="toolbar" aria-label="Pipeline canvas zoom controls">
@@ -409,7 +409,7 @@
                     <!-- Auto-Jump Notice Bar -->
                     <div id="autojump-notice-bar" class="autojump-notice-bar" style="display:none;" role="status">
                         <div class="autojump-notice-content">
-                            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" style="color:#ef4444; flex-shrink:0;"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
+                            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" style="color:var(--horizon-red-500, #ef4444); flex-shrink:0;"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
                             <span id="autojump-notice-text">Auto-jumped directly to failure log.</span>
                         </div>
                         <div style="display:flex; align-items:center; gap:8px;">
@@ -458,7 +458,7 @@
                                 </div>
                                 <div>
                                     <h2 class="horizon-modal-title" id="artifacts-modal-title">Archived Artifacts</h2>
-                                    <div id="artifacts-modal-subtitle" style="font-size:0.75rem; color:#94a3b8; font-weight:500;">Build artifacts archive</div>
+                                    <div id="artifacts-modal-subtitle" style="font-size:0.75rem; color:var(--horizon-slate-400, #94a3b8); font-weight:500;">Build artifacts archive</div>
                                 </div>
                             </div>
                             <div style="display:flex; align-items:center; gap:0.5rem;">
@@ -518,7 +518,7 @@
                         </div>
 
                         <div class="horizon-modal-footer" style="padding:0.75rem 1.25rem; display:flex; justify-content:space-between; align-items:center;">
-                            <span style="font-size:0.75rem; color:#64748b;">Press <kbd style="padding:1px 5px; border-radius:4px; border:1px solid rgba(100,116,139,0.3); font-family:monospace;">Esc</kbd> or click outside to return to steps and logs</span>
+                            <span style="font-size:0.75rem; color:var(--horizon-slate-500, #64748b);">Press <kbd style="padding:1px 5px; border-radius:4px; border:1px solid var(--horizon-rgba-100-116-139-0-3, rgba(100,116,139,0.3)); font-family:monospace;">Esc</kbd> or click outside to return to steps and logs</span>
                             <button class="btn-modal-cancel" data-h-click="closeArtifactsModal">Close</button>
                         </div>
                     </div>
@@ -539,7 +539,7 @@
                                 </div>
                                 <div>
                                     <h2 class="horizon-modal-title" id="agent-modal-title" style="margin:0; font-size:1.05rem; font-weight:700;">Agent Allocation &amp; Overview</h2>
-                                    <div id="agent-modal-subtitle" style="font-size:0.75rem; color:#94a3b8; font-weight:500;">Workload distribution &amp; execution metrics across all pipeline agents</div>
+                                    <div id="agent-modal-subtitle" style="font-size:0.75rem; color:var(--horizon-slate-400, #94a3b8); font-weight:500;">Workload distribution &amp; execution metrics across all pipeline agents</div>
                                 </div>
                             </div>
                             <button class="horizon-modal-close" data-h-click="closeAgentModal" aria-label="Close agent modal" title="Close (Esc)">
@@ -629,7 +629,7 @@
                         </div>
 
                         <div class="horizon-modal-footer" style="padding: 0.75rem 1.25rem; display: flex; justify-content: space-between; align-items: center;">
-                            <span style="font-size: 0.75rem; color: #64748b;">Press <kbd style="padding: 1px 5px; border-radius: 4px; border: 1px solid rgba(100,116,139,0.3); font-family: monospace;">Esc</kbd> or click outside to close</span>
+                            <span style="font-size: 0.75rem; color: var(--horizon-slate-500, #64748b);">Press <kbd style="padding: 1px 5px; border-radius: 4px; border: 1px solid var(--horizon-rgba-100-116-139-0-3, rgba(100,116,139,0.3)); font-family: monospace;">Esc</kbd> or click outside to close</span>
                             <button class="btn-modal-cancel" data-h-click="closeAgentModal">Close</button>
                         </div>
                     </div>
@@ -640,12 +640,12 @@
                     <div class="horizon-modal-dialog tests-modal-dialog">
                         <div class="horizon-modal-header">
                             <div style="display:flex; align-items:center; gap:0.65rem; min-width:0;">
-                                <div class="artifact-icon" style="width:32px; height:32px; border-radius:8px; flex-shrink:0; background:rgba(16, 185, 129, 0.14); color:#10b981;">
+                                <div class="artifact-icon" style="width:32px; height:32px; border-radius:8px; flex-shrink:0; background:var(--horizon-rgba-16-185-129-0-14, rgba(16, 185, 129, 0.14)); color:var(--horizon-emerald-500, #10b981);">
                                     <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 2v7.527a2 2 0 0 1-.211.896L4.72 20.55a1 1 0 0 0 .9 1.45h12.76a1 1 0 0 0 .9-1.45l-5.069-10.127A2 2 0 0 1 14 9.527V2"/><line x1="8" y1="2" x2="16" y2="2"/><line x1="7" y1="16" x2="17" y2="16"/></svg>
                                 </div>
                                 <div>
                                     <h2 class="horizon-modal-title" id="tests-modal-title">Test Results &amp; Failure Diagnostics</h2>
-                                    <div id="tests-modal-subtitle" style="font-size:0.75rem; color:#94a3b8; font-weight:500;">JUnit test report breakdown and stacktrace inspector</div>
+                                    <div id="tests-modal-subtitle" style="font-size:0.75rem; color:var(--horizon-slate-400, #94a3b8); font-weight:500;">JUnit test report breakdown and stacktrace inspector</div>
                                 </div>
                             </div>
                             <div style="display:flex; align-items:center; gap:0.5rem;">
@@ -677,7 +677,7 @@
                         </div>
 
                         <div class="horizon-modal-footer" style="padding:0.75rem 1.25rem; display:flex; justify-content:space-between; align-items:center;">
-                            <span style="font-size:0.75rem; color:#64748b;">Click any failed test case to expand its assertion error and full stacktrace</span>
+                            <span style="font-size:0.75rem; color:var(--horizon-slate-500, #64748b);">Click any failed test case to expand its assertion error and full stacktrace</span>
                             <button class="btn-modal-cancel" data-h-click="closeTestsModal">Close</button>
                         </div>
                     </div>
@@ -693,7 +693,7 @@
                                 </div>
                                 <div>
                                     <h2 class="horizon-modal-title" id="parameters-modal-title">Build Parameters</h2>
-                                    <div id="parameters-modal-subtitle" style="font-size:0.75rem; color:#94a3b8; font-weight:500;">Parameters passed to Build #${it.run.number}</div>
+                                    <div id="parameters-modal-subtitle" style="font-size:0.75rem; color:var(--horizon-slate-400, #94a3b8); font-weight:500;">Parameters passed to Build #${it.run.number}</div>
                                 </div>
                             </div>
                             <div style="display:flex; align-items:center; gap:0.5rem;">
@@ -731,7 +731,7 @@
                         </div>
 
                         <div class="horizon-modal-footer" style="padding:0.75rem 1.25rem; display:flex; justify-content:space-between; align-items:center;">
-                            <span style="font-size:0.75rem; color:#64748b;" id="params-modal-footer-hint">Click Copy button to copy any parameter to clipboard</span>
+                            <span style="font-size:0.75rem; color:var(--horizon-slate-500, #64748b);" id="params-modal-footer-hint">Click Copy button to copy any parameter to clipboard</span>
                             <button class="btn-modal-cancel" data-h-click="closeParametersModal">Close</button>
                         </div>
                     </div>
@@ -742,7 +742,7 @@
                     <div class="horizon-modal-dialog shortcuts-modal-dialog">
                         <div class="horizon-modal-header">
                             <div style="display:flex; align-items:center; gap:0.65rem; min-width:0;">
-                                <div class="artifact-icon" style="width:32px; height:32px; border-radius:8px; flex-shrink:0; background:rgba(56, 189, 248, 0.14); color:#38bdf8;">
+                                <div class="artifact-icon" style="width:32px; height:32px; border-radius:8px; flex-shrink:0; background:var(--horizon-rgba-56-189-248-0-14, rgba(56, 189, 248, 0.14)); color:var(--horizon-sky-400, #38bdf8);">
                                     <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                                         <rect x="2" y="4" width="20" height="16" rx="2" ry="2"/>
                                         <line x1="6" y1="8" x2="6.01" y2="8"/>
@@ -758,7 +758,7 @@
                                 </div>
                                 <div>
                                     <h2 class="horizon-modal-title" id="shortcuts-modal-title">Keyboard Shortcuts</h2>
-                                    <div style="font-size:0.75rem; color:#94a3b8; font-weight:500;">Fast, keyboard-first navigation for Pipeline Horizon</div>
+                                    <div style="font-size:0.75rem; color:var(--horizon-slate-400, #94a3b8); font-weight:500;">Fast, keyboard-first navigation for Pipeline Horizon</div>
                                 </div>
                             </div>
                             <button class="horizon-modal-close" data-h-click="closeShortcutsModal" aria-label="Close shortcuts cheat sheet" title="Close (Esc)">
@@ -795,7 +795,7 @@
                             </div>
                         </div>
                         <div class="horizon-modal-footer" style="padding:0.75rem 1.25rem; display:flex; justify-content:space-between; align-items:center;">
-                            <span style="font-size:0.75rem; color:#64748b;">Press <kbd class="hkbd" style="font-size:0.7rem;">Esc</kbd> anytime to dismiss</span>
+                            <span style="font-size:0.75rem; color:var(--horizon-slate-500, #64748b);">Press <kbd class="hkbd" style="font-size:0.7rem;">Esc</kbd> anytime to dismiss</span>
                             <button class="btn-modal-cancel" data-h-click="closeShortcutsModal">Got it</button>
                         </div>
                     </div>
@@ -805,7 +805,7 @@
                 <div id="input-approval-modal" class="horizon-modal-overlay" role="dialog" aria-modal="true" aria-labelledby="input-approval-title" data-h-click="closeInputApprovalModal" data-h-backdrop="1">
                     <div class="horizon-modal-dialog" style="max-width: 620px; width: 95%;">
                         <div class="horizon-modal-header">
-                            <h2 class="horizon-modal-title" id="input-approval-title" style="color:#a78bfa;">
+                            <h2 class="horizon-modal-title" id="input-approval-title" style="color:var(--horizon-violet-400, #a78bfa);">
                                 <svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="10" y1="15" x2="10" y2="9"/><line x1="14" y1="15" x2="14" y2="9"/></svg>
                                 Awaiting Pipeline Input Approval
                             </h2>
@@ -844,7 +844,7 @@
                             </button>
                         </div>
                         <div class="horizon-modal-body">
-                            <div style="font-size:0.8rem; color:#94a3b8; line-height:1.45;">
+                            <div style="font-size:0.8rem; color:var(--horizon-slate-400, #94a3b8); line-height:1.45;">
                                 Inspect or modify the Jenkinsfile pipeline definition below. Replay triggers an isolated build run with your modified script without committing changes to source control.
                             </div>
                             <div class="replay-editor-wrapper">
@@ -867,7 +867,7 @@
                                         <svg aria-hidden="true" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>
                                         <span>Snippet Generator</span>
                                     </a>
-                                    <div class="replay-key-subtext" style="opacity: 0.65; font-size: 0.62rem; color: #64748b;">new tab</div>
+                                    <div class="replay-key-subtext" style="opacity: 0.65; font-size: 0.62rem; color: var(--horizon-slate-500, #64748b);">new tab</div>
                                 </div>
                             </div>
                             <div class="replay-footer-right">
